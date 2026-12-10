@@ -1,51 +1,29 @@
-from .base_aggregator import BaseAggregator
-from typing import List, Any, Optional
-import time
-import openfhe_numpy as onp
+from .secure_ckks_fedavg import SecureCkksFedAvg
+from .server_momentum import ServerMomentum
+from typing import List, Any
 import numpy as np
-import logging
+import openfhe_numpy as onp
 
-class FedAvgMomentum(BaseAggregator):
+
+class FedAvgMomentum(SecureCkksFedAvg):
     """
-    Implements the stateless calculation for one round of FedAvg with Momentum.
+    FedAvg with server momentum (FedAvgM).
+
+    The weighted average is computed homomorphically (CKKS) or in plaintext.
+    The momentum step then runs in the orchestrator's server_update hook on
+    the decrypted aggregate, which keeps the multiplicative depth of the
+    ciphertexts constant across rounds. Previously the momentum vector was
+    never passed in, so this aggregator was plain FedAvg.
     """
     def __init__(self, mu: float = 0.9, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
-        if not 0.0 <= mu < 1.0:
-            raise ValueError("Momentum coefficient 'mu' must be in [0, 1).")
         self.mu = mu
+        self.momentum = ServerMomentum(mu)
 
-    @property
-    def requires_plaintext_updates(self) -> bool:
-        return False
+    def aggregate(self, encrypted_updates: List[Any], weights: List[float], **kwargs) -> Any:
+        if not all(isinstance(u, (onp.FHETensor, np.ndarray)) for u in encrypted_updates):
+            raise TypeError("fedavgm supports CKKS ciphertexts or plaintext updates only.")
+        return super().aggregate(encrypted_updates, weights, **kwargs)
 
-    def aggregate(self, encrypted_updates: List[onp.array], weights: List[float], prev_momentum_vector: Optional[onp.array] = None, **kwargs) -> onp.array:
-        """
-        Performs a homomorphic weighted sum and applies momentum. Ignores extra kwargs.
-        """
-        if not encrypted_updates:
-            raise ValueError("Cannot aggregate an empty list.")
-
-        logging.getLogger(__name__).info(f"Starting FedAvg with Momentum aggregation...")
-        start_time = time.time()
-
-        total_weight = sum(weights)
-        normalized_weights = [w / total_weight for w in weights]
-
-        current_average = encrypted_updates[0] * normalized_weights[0]
-        for i in range(1, len(encrypted_updates)):
-            current_average += encrypted_updates[i] * normalized_weights[i]
-
-        if prev_momentum_vector is None:
-            new_momentum = current_average
-        else:
-            term1 = prev_momentum_vector * self.mu
-            new_momentum = term1 + current_average
-
-        duration = time.time() - start_time
-
-        if self.benchmark_manager:
-            self.benchmark_manager.log_event('Server', 'FedAvgM Aggregation Time', duration, 'seconds')
-
-        logging.getLogger(__name__).info(f"FedAvgM aggregation finished in {duration:.4f}s.")
-        return new_momentum
+    def server_update(self, aggregated: np.ndarray, previous: np.ndarray) -> np.ndarray:
+        return self.momentum.step(aggregated, previous)

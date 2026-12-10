@@ -111,3 +111,28 @@ def test_flame_adds_noise_proportional_to_clipping_bound():
     noisy_agg = FlameByzantine(noise_lambda=0.01, seed=0)
     noisy = noisy_agg.aggregate(updates, [1] * 5, client_ids=list("abcde"), global_model=global_model)
     assert abs(np.std(noisy - quiet) - 0.01 * noisy_agg.last_clipping_bound) < 0.1 * 0.01 * noisy_agg.last_clipping_bound
+
+
+def test_server_momentum_accumulates_deltas_not_weights():
+    from cryptfed.aggregators.server_momentum import ServerMomentum
+    m = ServerMomentum(0.5)
+    w0 = np.array([10.0])
+    w1 = m.step(np.array([11.0]), w0)        # delta 1 -> v=1
+    w2 = m.step(w1 + 1.0, w1)                # delta 1 -> v=1.5
+    np.testing.assert_allclose([w1[0], w2[0]], [11.0, 12.5])
+    # Constant model (zero updates): momentum decays instead of growing.
+    m = ServerMomentum(0.9)
+    w = np.array([1.0])
+    for _ in range(50):
+        w = m.step(w, w)
+    np.testing.assert_allclose(w, [1.0])
+
+
+@pytest.mark.fhe
+@pytest.mark.parametrize("use_fhe", [False, True])
+def test_fedavgm_keeps_velocity_across_rounds(test_data, use_fhe):
+    clients = make_clients(2)
+    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=use_fhe,
+                    fhe_scheme="ckks", aggregator_name="fedavgm", aggregator_args={"mu": 0.9}, num_rounds=2)
+    orch.run()
+    assert orch.server.aggregator.momentum.velocity is not None
