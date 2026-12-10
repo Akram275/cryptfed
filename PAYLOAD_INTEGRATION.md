@@ -113,6 +113,25 @@ cryptfed = CrypTFed(
 plaintext_model, fhe_model = cryptfed.run()
 ```
 
+## Graph-Based Aggregation
+
+`GraphBasedAggregator` runs an `FHEComputationGraph` on the round's payloads.
+For the i-th payload of the round, the graph can read:
+
+| Variable | Content |
+|----------|---------|
+| `update_{i}` | the model update (list of ciphertext chunks, or a NumPy vector) |
+| `weight_{i}` | the client weight (sample count) |
+| `{name}_{i}` | any other payload item, e.g. `fairness_{i}` |
+| `norm_weight_{i}`, `norm_{name}_{i}` | `weight_{i}` and each plaintext scalar item divided by its sum over the round |
+
+FHE graphs cannot divide, so averages use the `norm_` variables
+(`CommonGraphPatterns.fedavg_pattern` uses `norm_weight_{i}`). Declaring the
+inputs (`FHEGraphBuilder(name, inputs=[...])`) lets `validate()` catch
+misspelled variables, and every graph is checked against the variables a round
+actually provides before it runs. `estimate_depth(scheme)` counts a product
+with a plaintext scalar as one level in CKKS (rescale) and zero in BFV/BGV.
+
 ## Backward Compatibility Verification
 
 **Tested**: All `level_1_basic` examples work without any modifications:
