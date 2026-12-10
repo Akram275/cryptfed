@@ -195,3 +195,9 @@ def test_multi_krum_averages_the_m_best():
     ups = [np.array([p]) for p in [0.0, 1.0, 2.0, 10.0, 11.0, 0.5, 1.5]]
     out = MultiKrum(f=2, m=3).aggregate(ups, [1] * 7)
     assert 0.0 <= out[0] <= 2.0
+
+
+def test_every_registered_aggregator_can_be_built():
+    for name, cls in aggregator_registry.items():
+        assert cls is not None, name
+        cls()  # no registered aggregator is a stub that cannot be constructed
