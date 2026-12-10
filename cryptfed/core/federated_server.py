@@ -7,6 +7,7 @@ from ..aggregators import aggregator_registry
 from ..fhe import fhe_manager_registry
 from .benchmark_manager import BenchmarkManager
 from .federated_client import FederatedClient
+from .threshold_channel import ThresholdChannel
 
 try:
     from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
@@ -49,7 +50,8 @@ class FederatedServer:
             raise ValueError(f"Crypto setting is 'single_key' but FHE scheme '{self.fhe_scheme}' is a threshold scheme.")
 
         self.threshold_parties = threshold_parties
-        self.key_holders = []  # Will store ALL clients with secret shares
+        self.key_holders = []  # Clients holding a secret key share (threshold mode)
+        self.threshold_channel = None
         self.all_clients = []  # Store reference to all clients
         # Allow an external BenchmarkManager to be supplied (useful for tests/plots)
         if benchmark_manager is not None:
@@ -123,8 +125,11 @@ class FederatedServer:
             self.key_holders = clients[:self.threshold_parties]
             logging.getLogger(__name__).info(f"Selected {len(self.key_holders)} clients as key holders.")
 
-            secret_key_shares = [client.generate_secret_key_share(cc) for client in self.key_holders]
-            self.fhe_manager.collaborative_keygen(secret_key_shares)
+            # Dealer-free key generation: the server relays public shares only.
+            self.threshold_channel = ThresholdChannel(cc)
+            joint_public_key = self.threshold_channel.collaborative_keygen(
+                self.key_holders, with_sum_keys=self.fhe_manager.needs_sum_keys)
+            self.fhe_manager.set_joint_public_key(joint_public_key)
         
         # State: INITIALIZING_CRYPTO -> CRYPTO_READY
         if self.state_machine:

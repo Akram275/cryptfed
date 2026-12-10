@@ -13,6 +13,8 @@ class ThresholdCKKSManager(BaseFHEManager):
         self.joint_public_key = None
         self.quantization_scale = 1.0
         self.threshold = threshold
+        # Joint EvalSum keys are generated, as single-key CKKS does.
+        self.needs_sum_keys = True
 
     def generate_crypto_context(self) -> Any:
         params = CCParamsCKKSRNS()
@@ -24,6 +26,7 @@ class ThresholdCKKSManager(BaseFHEManager):
         self.cc.Enable(PKESchemeFeature.PKE)
         self.cc.Enable(PKESchemeFeature.KEYSWITCH)
         self.cc.Enable(PKESchemeFeature.LEVELEDSHE)
+        self.cc.Enable(PKESchemeFeature.ADVANCEDSHE)  # EvalSum, as in single-key CKKS
         self.cc.Enable(PKESchemeFeature.MULTIPARTY)
         logging.getLogger(__name__).info(f"Threshold CKKS context generated. Slot count: {self.slot_count}")
         return self.cc
@@ -31,25 +34,13 @@ class ThresholdCKKSManager(BaseFHEManager):
     def generate_crypto_context_and_keys(self):
         raise NotImplementedError("Single-key generation is not supported in Threshold mode.")
 
-    def collaborative_keygen(self, secret_key_shares: List[Any]):
-        if not self.cc:
-            raise RuntimeError("CryptoContext not generated.")
-        
-        # Generate joint public key
-        joint_key_pair = self.cc.MultipartyKeyGen(secret_key_shares)
-        self.joint_public_key = joint_key_pair.publicKey
-        
-        # Generate evaluation keys for homomorphic operations.
-        # NOTE: OpenFHE's EvalMultKeyGen registers evaluation keys into the
-        # CryptoContext and returns None for the per-share call. Calling it
-        # for each secret-share is sufficient (mirrors threshold BFV/BGV).
-        logging.getLogger(__name__).info("Generating joint evaluation keys for CKKS relinearization...")
-        for sk in secret_key_shares:
-            # EvalMultKeyGen registers the key in the context for the given share
-            # and does not return a usable eval-key object to be fused.
-            self.cc.EvalMultKeyGen(sk)
+    def set_joint_public_key(self, joint_public_key: Any):
+        """Install the joint public key produced by ThresholdChannel.collaborative_keygen.
 
-        logging.getLogger(__name__).info("Joint evaluation keys generated successfully for threshold CKKS.")
+        The manager never sees any secret key share.
+        """
+        if not self.cc: raise RuntimeError("CryptoContext not generated.")
+        self.joint_public_key = joint_public_key
 
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
         if not self.joint_public_key: raise RuntimeError("Joint public key not generated.")

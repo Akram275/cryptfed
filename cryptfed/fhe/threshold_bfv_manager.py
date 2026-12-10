@@ -16,6 +16,7 @@ class ThresholdBFVManager(IntegerEncodingMixin, BaseFHEManager):
         # (reduced from 2^20 to 2^16 to avoid overflow issues)
         self.quantization_scale = float(2**16)
         self.threshold = threshold
+        self.needs_sum_keys = False
 
     def generate_crypto_context(self) -> Any:
         params = CCParamsBFVRNS()
@@ -35,18 +36,13 @@ class ThresholdBFVManager(IntegerEncodingMixin, BaseFHEManager):
     def generate_crypto_context_and_keys(self):
         raise NotImplementedError("Single-key generation is not supported in Threshold mode.")
 
-    def collaborative_keygen(self, secret_key_shares: List[Any]):
+    def set_joint_public_key(self, joint_public_key: Any):
+        """Install the joint public key produced by ThresholdChannel.collaborative_keygen.
+
+        The manager never sees any secret key share.
+        """
         if not self.cc: raise RuntimeError("CryptoContext not generated.")
-
-        # Step 1: Generate the joint public key from the secret shares.
-        joint_key_pair = self.cc.MultipartyKeyGen(secret_key_shares)
-        self.joint_public_key = joint_key_pair.publicKey
-
-        logging.getLogger(__name__).info("Generating joint evaluation keys for relinearization...")
-        for sk in secret_key_shares:
-            self.cc.EvalMultKeyGen(sk)
-        logging.getLogger(__name__).info("Joint evaluation keys generated successfully.")
-        # ------------------------
+        self.joint_public_key = joint_public_key
 
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
         if not self.joint_public_key: raise RuntimeError("Joint public key not generated.")

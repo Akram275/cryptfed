@@ -183,12 +183,6 @@ class FederatedClient:
             return cc.GetEvalSumKeyMap(self.secret_key_share.GetKeyTag())
         return cc.MultiEvalSumKeyGen(self.secret_key_share, accumulated_keys, self.public_key_share.GetKeyTag())
 
-    def generate_secret_key_share(self, cc: Any) -> Any:
-        """Deprecated trusted-dealer setup: returns the secret share itself."""
-        keys = cc.KeyGen()
-        self.secret_key_share = keys.secretKey
-        return self.secret_key_share
-
     def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False) -> Any:
         """Partial decryption of one ciphertext with this client's secret share.
 

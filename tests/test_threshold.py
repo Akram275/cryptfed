@@ -1,0 +1,63 @@
+"""Dealer-free threshold (multiparty) key generation and decryption."""
+import numpy as np
+import openfhe
+import pytest
+
+from cryptfed import CrypTFed
+from conftest import make_clients, make_model
+
+pytestmark = pytest.mark.fhe
+
+
+def _session(scheme, n_parties=3, n_clients=4):
+    clients = make_clients(n_clients)
+    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=(None, None), use_fhe=True,
+                    crypto_setting="threshold", fhe_scheme=scheme, threshold_parties=n_parties)
+    orch.setup_session()
+    return orch
+
+
+def _secret_keys_reachable_from(obj, seen=None, depth=0):
+    """Find openfhe PrivateKey objects reachable through attributes/containers."""
+    seen = set() if seen is None else seen
+    if id(obj) in seen or depth > 4:
+        return []
+    seen.add(id(obj))
+    if isinstance(obj, openfhe.PrivateKey):
+        return [obj]
+    found = []
+    if isinstance(obj, dict):
+        children = list(obj.values())
+    elif isinstance(obj, (list, tuple, set)):
+        children = list(obj)
+    elif hasattr(obj, "__dict__") and type(obj).__module__.startswith("cryptfed"):
+        children = list(vars(obj).values())
+    else:
+        children = []
+    for child in children:
+        if type(child).__module__.startswith("cryptfed.core.federated_client"):
+            continue  # the server may reference clients; their shares are theirs
+        found += _secret_keys_reachable_from(child, seen, depth + 1)
+    return found
+
+
+@pytest.mark.parametrize("scheme", ["threshold_ckks", "threshold_bfv", "threshold_bgv"])
+def test_server_never_receives_a_secret_share(scheme):
+    orch = _session(scheme)
+    assert _secret_keys_reachable_from(orch.server) == []
+    holders = orch.server.key_holders
+    assert len(holders) == 3 and all(c.secret_key_share is not None for c in holders)
+    # Non key holders have no share.
+    assert all(c.secret_key_share is None for c in orch.clients if c not in holders)
+
+
+@pytest.mark.parametrize("scheme", ["threshold_bfv", "threshold_bgv"])
+def test_joint_relinearization_key_supports_products(scheme):
+    orch = _session(scheme)
+    m, cc = orch.server.fhe_manager, orch.server.fhe_manager.cc
+    x = np.array([0.5, -1.0, 1.25, 0.25])  # x^2 * 2^32 stays below p/2
+    ct = m.encrypt(m.split_vector(x), "c")[0]
+    prod = cc.EvalMult(ct, ct)
+    out = orch._decrypt_and_reconstruct([prod], orch.server.key_holders)[:4]
+    # Product of two values at scale 2^16 comes back at scale 2^32.
+    np.testing.assert_allclose(out / m.quantization_scale, x * x, atol=1e-3)
