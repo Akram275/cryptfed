@@ -1,4 +1,5 @@
 from .base_fhe_manager import BaseFHEManager
+from .integer_encoding import IntegerEncodingMixin
 from typing import Any, List
 import numpy as np
 import time
@@ -6,7 +7,7 @@ from openfhe import *
 import math
 import logging
 
-class ThresholdBGVManager(BaseFHEManager):
+class ThresholdBGVManager(IntegerEncodingMixin, BaseFHEManager):
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 1):
         super().__init__(security_level, benchmark_manager)
         self.cc = None
@@ -51,24 +52,12 @@ class ThresholdBGVManager(BaseFHEManager):
         if not self.joint_public_key: raise RuntimeError("Joint public key not generated.")
         encrypted_chunks = []
         for chunk in data_chunks:
-            quantized_data = (chunk * self.quantization_scale).round().astype(np.int64).tolist()
-            if len(quantized_data) < self.slot_count:
-                quantized_data.extend([0] * (self.slot_count - len(quantized_data)))
-            plaintext = self.cc.MakePackedPlaintext(quantized_data)
+            plaintext = self.cc.MakePackedPlaintext(self._quantize(chunk))
             encrypted_chunks.append(self.cc.Encrypt(self.joint_public_key, plaintext))
         return encrypted_chunks
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
-        final_plaintext = self.cc.MultipartyDecryptFusion(decryption_shares)
-        final_plaintext.SetLength(self.slot_count)
-        int_vector = np.array(final_plaintext.GetPackedValue(), dtype=np.int64)
-
-        p = self.cc.GetPlaintextModulus()
-        half_p = p // 2
-        int_vector[int_vector > half_p] -= p
-
-        float_vector = int_vector.astype(np.float64)
-        return float_vector / self.quantization_scale
+        return self._decode(self.cc.MultipartyDecryptFusion(decryption_shares))
 
     def decrypt(self, ciphertext_chunks: List[Any], **kwargs) -> List[np.ndarray]:
         raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")
