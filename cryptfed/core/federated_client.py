@@ -44,6 +44,12 @@ class FederatedClient:
         self.local_epochs = local_epochs
         self.local_lr = local_lr
         self.verbose = verbose
+        if chunking_strategy != 'flatten':
+            # Ciphertexts are aggregated index by index and decrypted with one
+            # shared layout (see BaseFHEManager.split_vector), so every client
+            # must use the same chunking. 'per_layer' produced a layout that the
+            # server and the decryptors could not reconstruct.
+            raise ValueError(f"Unsupported chunking_strategy '{chunking_strategy}'; only 'flatten' is supported.")
         self.chunking_strategy = chunking_strategy
         self.encryption_service = None
         self.byzantine = byzantine
