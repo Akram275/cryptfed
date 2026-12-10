@@ -125,6 +125,9 @@ class GraphBasedAggregator(ModularAggregator):
       update_{i}   the model update
       weight_{i}   the client weight (sample count)
       {name}_{i}   any other payload item, e.g. fairness_{i}
+      norm_weight_{i}, norm_{name}_{i}
+                   weight_{i} (and every plaintext scalar item present in all
+                   payloads) divided by its sum over the round's clients
     """
     RESERVED_ITEM_NAMES = {"update", "weight"}
     
@@ -192,8 +195,24 @@ class GraphBasedAggregator(ModularAggregator):
                     if isinstance(data, list) and len(data) == 1:
                         data = data[0]
                     variables[var_name] = data
-        
+
+        # Normalised plaintext weights, so that graphs can average without a
+        # division (which FHE graphs do not support).
+        self._add_normalised(variables, "weight", [p.weight for p in payloads])
+        item_names = set.intersection(*[set(p.items) for p in payloads]) - {"model_update"} if payloads else set()
+        for name in item_names:
+            items = [p.items[name] for p in payloads]
+            if all(not it.is_encrypted and np.isscalar(it.data) for it in items):
+                self._add_normalised(variables, name, [float(it.data) for it in items])
+
         return variables
+
+    @staticmethod
+    def _add_normalised(variables: Dict[str, Any], name: str, values: List[float]):
+        total = float(sum(values))
+        if total != 0:
+            for i, value in enumerate(values):
+                variables[f"norm_{name}_{i}"] = value / total
     
     def _execute_graph(self, variables: Dict[str, Any], cc: Any = None) -> Any:
         """

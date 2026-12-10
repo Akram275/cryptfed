@@ -57,3 +57,41 @@ def test_payload_items_are_exposed_as_name_index():
     variables = GraphBasedAggregator()._extract_variables(payloads)
     assert variables["fairness_0"] == 0.5 and variables["fairness_1"] == 1.5
     assert "0_fairness" not in variables
+
+
+def _payloads(vectors, weights, fairness=None):
+    out = []
+    for i, (v, w) in enumerate(zip(vectors, weights)):
+        b = PayloadBuilder(f"c{i}", w).add_model_update(np.asarray(v, dtype=float), encrypted=False)
+        if fairness is not None:
+            b.add_statistic("fairness", fairness[i])
+        out.append(b.build())
+    return out
+
+
+def test_fedavg_pattern_returns_the_weighted_average():
+    vectors, weights = [np.ones(3), np.zeros(3)], [300, 100]
+    out = GraphBasedAggregator(CommonGraphPatterns.fedavg_pattern(2)).aggregate_payloads(_payloads(vectors, weights))
+    np.testing.assert_allclose(out, np.full(3, 0.75))
+
+
+def test_fairness_pattern_executes_and_normalises():
+    vectors = [np.ones(2), np.zeros(2)]
+    graph = CommonGraphPatterns.fairness_weighted_pattern(2)
+    out = GraphBasedAggregator(graph).aggregate_payloads(_payloads(vectors, [1, 1], fairness=[0.9, 0.3]))
+    np.testing.assert_allclose(out, np.full(2, 0.75))
+
+
+@pytest.mark.fhe
+def test_fedavg_graph_aggregator_end_to_end_ckks(test_data, monkeypatch):
+    from cryptfed import CrypTFed
+    from cryptfed.aggregators import aggregator_registry
+    from conftest import make_clients, make_model
+    monkeypatch.setitem(aggregator_registry, "graph", GraphBasedAggregator)
+    clients = make_clients(3, use_payload_mode=True)
+    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=True, fhe_scheme="ckks",
+                    aggregator_name="graph", aggregator_args={"graph": CommonGraphPatterns.fedavg_pattern(3)},
+                    num_rounds=1)
+    model = orch.run()
+    expected = np.mean([np.concatenate([w.ravel() for w in c.model.get_weights()]) for c in clients], axis=0)
+    np.testing.assert_allclose(np.concatenate([w.ravel() for w in model.get_weights()]), expected, atol=1e-4)

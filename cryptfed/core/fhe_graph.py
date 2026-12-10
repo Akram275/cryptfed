@@ -415,38 +415,31 @@ class CommonGraphPatterns:
     def fedavg_pattern(num_clients: int) -> FHEComputationGraph:
         """
         Standard FedAvg pattern: weighted average of client updates.
-        
-        Inputs: update_0, update_1, ..., update_n, weight_0, ..., weight_n
+
+        Inputs: update_i and norm_weight_i = weight_i / sum_j weight_j
+        (provided by GraphBasedAggregator). Using the raw weight_i, as before,
+        returned sum_i n_i x_i instead of the average.
         Output: aggregated_update
         """
-        builder = FHEGraphBuilder("fedavg")
-        
         update_vars = [f"update_{i}" for i in range(num_clients)]
-        weights = [f"weight_{i}" for i in range(num_clients)]
-        
+        weights = [f"norm_weight_{i}" for i in range(num_clients)]
+        builder = FHEGraphBuilder("fedavg", inputs=update_vars + weights)
         builder.weighted_sum(update_vars, weights, "aggregated_update")
-        
         return builder.build()
-    
+
     @staticmethod
     def fairness_weighted_pattern(num_clients: int) -> FHEComputationGraph:
         """
-        Fairness-aware aggregation: weights computed from fairness metrics.
-        
-        Inputs: update_i, fairness_i for each client
-        Intermediate: weight_i computed from fairness metrics
+        Fairness-aware aggregation: average of the updates weighted by each
+        client's fairness score.
+
+        Inputs: update_i and norm_fairness_i = fairness_i / sum_j fairness_j,
+        available when clients send a plaintext 'fairness' payload item
+        (normalising an encrypted score would need a division).
         Output: aggregated_update
         """
-        builder = FHEGraphBuilder("fairness_weighted")
-        
-        # Compute normalized weights from fairness metrics
-        for i in range(num_clients):
-            # In practice, weight computation could be more complex
-            builder.scalar_multiply(f"fairness_{i}", 1.0, f"weight_{i}")
-        
         update_vars = [f"update_{i}" for i in range(num_clients)]
-        weight_vars = [f"weight_{i}" for i in range(num_clients)]
-        
+        weight_vars = [f"norm_fairness_{i}" for i in range(num_clients)]
+        builder = FHEGraphBuilder("fairness_weighted", inputs=update_vars + weight_vars)
         builder.weighted_sum(update_vars, weight_vars, "aggregated_update")
-        
         return builder.build()
