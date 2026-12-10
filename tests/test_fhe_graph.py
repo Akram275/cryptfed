@@ -35,3 +35,14 @@ def test_graph_aggregator_reports_missing_variables():
     payloads = [PayloadBuilder(f"c{i}", 1).add_model_update(np.ones(3), encrypted=False).build() for i in range(2)]
     with pytest.raises(ValueError, match="update_7"):
         GraphBasedAggregator(graph).aggregate_payloads(payloads)
+
+
+def test_depth_depends_on_scheme_and_operands():
+    const_avg = FHEGraphBuilder("c").weighted_sum(["a", "b"], [0.5, 0.5], "out").build()
+    assert const_avg.estimate_depth("ckks") == 1   # rescale after the plaintext product
+    assert const_avg.estimate_depth("bfv") == 0
+    var_avg = FHEGraphBuilder("v").weighted_sum(["a", "b"], ["wa", "wb"], "out").build()
+    assert var_avg.estimate_depth("bfv") == 1
+    scaled = FHEGraphBuilder("s").scalar_multiply("a", 0.1, "t").multiply("t", "b", "out").build()
+    assert scaled.estimate_depth("ckks") == 2 and scaled.estimate_depth("bgv") == 1
+    assert scaled.estimate_depth() == 2            # CKKS by default

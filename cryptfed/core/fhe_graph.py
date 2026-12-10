@@ -40,19 +40,39 @@ class FHEOperation(Enum):
 
 
 class OperationDepth:
-    """Multiplicative depth tracking for FHE operations"""
+    """Multiplicative depth (levels consumed) of FHE operations.
+
+    Depends on the scheme: in CKKS a product with a plaintext scalar is
+    followed by a rescale and consumes a level, while in BFV/BGV it does not
+    add multiplicative depth. A product with a variable (a ciphertext, or a
+    value the graph cannot know is plaintext) is counted as a ciphertext
+    product, i.e. one level in every scheme.
+    """
     DEPTHS = {
         FHEOperation.ADD: 0,
         FHEOperation.SUBTRACT: 0,
         FHEOperation.SUM: 0,
-        FHEOperation.SCALAR_MULTIPLY: 0,  # Scalar is plaintext
         FHEOperation.MULTIPLY: 1,  # Ciphertext-ciphertext multiplication
-        FHEOperation.WEIGHTED_SUM: 1,  # Involves multiplication
     }
-    
+
     @staticmethod
-    def get_depth(operation: FHEOperation) -> int:
-        """Get the multiplicative depth contribution of an operation"""
+    def constant_product_depth(scheme: str) -> int:
+        return 1 if "ckks" in scheme.lower() else 0
+
+    @staticmethod
+    def get_depth(operation: FHEOperation, inputs: Optional[List[Any]] = None, metadata: Optional[Dict] = None,
+                  scheme: str = "ckks") -> int:
+        """Levels consumed by one node, on top of the deepest input."""
+        inputs = inputs or []
+        if operation == FHEOperation.SCALAR_MULTIPLY:
+            factor = inputs[1] if len(inputs) > 1 else None
+            return 1 if isinstance(factor, str) else OperationDepth.constant_product_depth(scheme)
+        if operation == FHEOperation.WEIGHTED_SUM:
+            num_vars = (metadata or {}).get("num_vars", len(inputs) // 2)
+            weights = inputs[num_vars:]
+            if any(isinstance(w, str) for w in weights):
+                return 1
+            return OperationDepth.constant_product_depth(scheme)
         return OperationDepth.DEPTHS.get(operation, 0)
 
 
@@ -233,10 +253,14 @@ class FHEComputationGraph:
         
         return False
     
-    def estimate_depth(self) -> int:
+    def estimate_depth(self, scheme: str = "ckks") -> int:
         """
         Estimate the maximum multiplicative depth of the computation.
-        
+
+        Args:
+            scheme: FHE scheme name ("ckks", "bfv", "threshold_bgv", ...).
+                Defaults to CKKS, the conservative choice.
+
         Returns:
             Maximum multiplicative depth
         """
@@ -261,7 +285,7 @@ class FHEComputationGraph:
                     input_depths.append(0)  # Constant
             
             max_input_depth = max(input_depths) if input_depths else 0
-            node.depth = max_input_depth + OperationDepth.get_depth(node.operation)
+            node.depth = max_input_depth + OperationDepth.get_depth(node.operation, node.inputs, node.metadata, scheme)
             var_depths[node.output_name] = node.depth
         
         self._max_depth = max(var_depths.values()) if var_depths else 0
@@ -320,6 +344,7 @@ class FHEComputationGraph:
         
         if valid:
             summary["max_depth"] = self.estimate_depth()
+            summary["max_depth_bfv_bgv"] = self.estimate_depth("bfv")
         
         return summary
     
