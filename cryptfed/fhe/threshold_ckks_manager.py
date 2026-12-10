@@ -1,4 +1,5 @@
 from .base_fhe_manager import BaseFHEManager
+from .ckks_params import CKKSParameters
 from typing import Any, List, Tuple
 import numpy as np
 import time
@@ -6,7 +7,7 @@ from openfhe import *
 import openfhe_numpy as onp
 import logging
 
-class ThresholdCKKSManager(BaseFHEManager):
+class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 3):
         super().__init__(security_level, benchmark_manager)
         self.cc = None
@@ -15,13 +16,10 @@ class ThresholdCKKSManager(BaseFHEManager):
         self.threshold = threshold
         # Joint EvalSum keys are generated, as single-key CKKS does.
         self.needs_sum_keys = True
+        self._init_ckks_params()
 
     def generate_crypto_context(self) -> Any:
-        params = CCParamsCKKSRNS()
-        params.SetMultiplicativeDepth(2)  # Match regular CKKS parameters
-        params.SetScalingModSize(50)
-        params.SetRingDim(32768)
-        self.cc = GenCryptoContext(params)
+        self.cc = GenCryptoContext(self._ckks_params())
         self.slot_count = self.cc.GetRingDimension() // 2
         self.cc.Enable(PKESchemeFeature.PKE)
         self.cc.Enable(PKESchemeFeature.KEYSWITCH)

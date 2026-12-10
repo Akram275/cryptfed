@@ -1,24 +1,22 @@
 from .base_fhe_manager import BaseFHEManager
+from .ckks_params import CKKSParameters
 from typing import Any, List
 import numpy as np
 import time
 from openfhe import *
 import openfhe_numpy as onp
 
-class CKKSManager(BaseFHEManager):
+class CKKSManager(CKKSParameters, BaseFHEManager):
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):
         super().__init__(security_level, benchmark_manager)
         self.cc = None
         self.keys = None
         self.quantization_scale = 1.0
+        self._init_ckks_params()
 
     def generate_crypto_context_and_keys(self) -> None:
         start_time = time.time()
-        params = CCParamsCKKSRNS()
-        params.SetMultiplicativeDepth(2)
-        params.SetScalingModSize(50)
-        params.SetRingDim(32768)
-        self.cc = GenCryptoContext(params)
+        self.cc = GenCryptoContext(self._ckks_params())
         self.cc.Enable(PKESchemeFeature.PKE)
         self.cc.Enable(PKESchemeFeature.KEYSWITCH)
         self.cc.Enable(PKESchemeFeature.LEVELEDSHE)
@@ -54,9 +52,13 @@ class CKKSManager(BaseFHEManager):
         self._require_secret_key()
         decrypted_chunks = []
         for chunk in ciphertext_chunks:
-            # The high-level API handles unpacking and returns a padded numpy array
-            decrypted_chunk = chunk.decrypt(self._secret_key, unpack_type="original")
-            decrypted_chunks.append(decrypted_chunk)
+            if isinstance(chunk, onp.FHETensor):
+                # The high-level API handles unpacking and returns a padded numpy array
+                decrypted_chunks.append(chunk.decrypt(self._secret_key, unpack_type="original"))
+            else:
+                # Raw ciphertexts (e.g. produced by a compiled aggregation) hold
+                # the chunk in slot order.
+                decrypted_chunks.append(self.decrypt_raw(chunk))
         return decrypted_chunks
 
     def decrypt_raw(self, ciphertext: Any) -> np.ndarray:
