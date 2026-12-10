@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cryptfed"
-version = "0.1.0"
+dynamic = ["version"]
 description = "CrypTFed: Federated Learning with Homomorphic Encryption - Research Implementation"
 readme = "README.md"
 license = {text = "MIT"}
@@ -70,6 +70,9 @@ all = [
 Homepage = "https://github.com/Akram275/cryptfed"
 Repository = "https://github.com/Akram275/cryptfed.git"
 "Bug Reports" = "https://github.com/Akram275/cryptfed/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "cryptfed.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["cryptfed*"]
