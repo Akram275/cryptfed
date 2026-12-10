@@ -417,35 +417,15 @@ class CrypTFed:
                         self.server.encrypt_and_set_model(new_model_vector)
                     else:
                         # SCENARIO B: FHE is ON, and aggregation is homomorphic
-                        # Check if aggregator can handle payloads directly
-                        if is_payload_mode and hasattr(self.server.aggregator, 'aggregate_payloads'):
-                            # Use payload-aware aggregation
-                            self.server.aggregate_payloads_and_update(client_payloads)
-                        else:
-                            # Legacy aggregation (convert payloads to tuples if needed)
-                            if is_payload_mode:
-                                legacy_payloads = []
-                                for p in client_payloads:
-                                    model_data = p.get_item("model_update").data
-                                    legacy_payloads.append((model_data, p.weight))
-                                self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector,
-                                                                 decrypt_fn=self._decrypt_values)
-                            else:
-                                self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector,
-                                                                 decrypt_fn=self._decrypt_values)
+                        if is_payload_mode:
+                            client_payloads = [(p.get_item("model_update").data, p.weight) for p in client_payloads]
+                        self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector,
+                                                         decrypt_fn=self._decrypt_values)
                 else:
                     # SCENARIO C: FHE is OFF, aggregation is on plaintext updates
-                    if is_payload_mode and hasattr(self.server.aggregator, 'aggregate_payloads'):
-                        self.server.aggregate_payloads_and_update(client_payloads)
-                    elif is_payload_mode:
-                        # Convert to legacy format
-                        legacy_payloads = []
-                        for p in client_payloads:
-                            model_data = p.get_item("model_update").data
-                            legacy_payloads.append((model_data, p.weight))
-                        self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector)
-                    else:
-                        self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
+                    if is_payload_mode:
+                        client_payloads = [(p.get_item("model_update").data, p.weight) for p in client_payloads]
+                    self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
 
                 self._apply_server_update(plaintext_vector)
 

@@ -20,12 +20,6 @@ from .payload import (
     create_legacy_payload,
     extract_legacy_updates
 )
-from .fhe_graph import (
-    FHEComputationGraph,
-    FHEOperation,
-    FHEGraphBuilder,
-    CommonGraphPatterns
-)
 
 __all__ = [
     'FederatedClient',
@@ -42,8 +36,4 @@ __all__ = [
     'PayloadBuilder',
     'create_legacy_payload',
     'extract_legacy_updates',
-    'FHEComputationGraph',
-    'FHEOperation',
-    'FHEGraphBuilder',
-    'CommonGraphPatterns',
 ]
