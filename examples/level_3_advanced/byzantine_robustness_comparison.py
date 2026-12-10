@@ -305,7 +305,7 @@ def main():
         # Aggregator, args, attack_type
         ("trimmed_mean", {"beta": 2}, "label_shuffling"),
         ("trimmed_mean", {"beta": 2}, "sign_flipping"),
-        ("krum", {"f": 3}, "random_noise")  # 9 sampled clients: Krum needs n >= 2f + 3,
+        ("krum", {"f": 3}, "random_noise"),  # 9 sampled clients: Krum needs n >= 2f + 3
         ("multi_krum", {"f": 3, "m": 6}, "label_shuffling"),
         ("flame", {"noise_lambda": 0.001}, "sign_flipping"),
         ("fools_gold", {"memory_size": 5}, "random_noise"),
@@ -314,7 +314,7 @@ def main():
     
     # Test SecureKrum (encrypted Byzantine-robust aggregator)
     secure_tests = [
-        ("secure_krum", {"f": 2}, "random_noise")  # 8 clients: f <= 2,
+        ("secure_krum", {"f": 2}, "random_noise"),  # 8 clients: f <= 2
         ("secure_krum", {"f": 2}, "sign_flipping"),
     ]
     
