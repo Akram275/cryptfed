@@ -25,6 +25,38 @@ class BaseFHEManager(ABC):
         """Decrypts a list of ciphertexts and reconstructs the original vector."""
         pass
 
+    # --- Chunking -----------------------------------------------------------
+    # A model vector is split into fixed-size chunks of `chunk_size` values,
+    # one ciphertext per chunk, and the last chunk is zero-padded. Every party
+    # (clients, server, decryptors) uses these two helpers, so the layout of a
+    # vector never depends on who encrypted it. Zero padding (rather than the
+    # tiling openfhe-numpy applies to short vectors) also keeps slot-wise sums
+    # such as squared distances exact.
+
+    @property
+    def chunk_size(self) -> int:
+        """Number of values packed in one ciphertext (all usable slots)."""
+        if not self.slot_count:
+            raise ValueError("FHE Manager slot_count is not set.")
+        return self.slot_count
+
+    def split_vector(self, vector: np.ndarray) -> List[np.ndarray]:
+        """Split a flat vector into zero-padded chunks of exactly `chunk_size` values."""
+        vector = np.asarray(vector, dtype=np.float64).ravel()
+        size = self.chunk_size
+        num_chunks = max(1, int(np.ceil(len(vector) / size)))
+        padded = np.zeros(num_chunks * size, dtype=np.float64)
+        padded[:len(vector)] = vector
+        return [padded[i * size:(i + 1) * size] for i in range(num_chunks)]
+
+    def join_chunks(self, chunks: List[Any], length: int) -> np.ndarray:
+        """Inverse of split_vector: concatenate decrypted chunks and drop the padding."""
+        size = self.chunk_size
+        flat = np.concatenate([np.ravel(np.asarray(c, dtype=np.float64))[:size] for c in chunks])
+        if len(flat) < length:
+            raise ValueError(f"Decrypted {len(flat)} values but the model has {length}.")
+        return flat[:length]
+
     def get_public_context(self) -> dict:
         if not self._public_context:
             raise ValueError("Cryptographic context has not been generated yet.")
