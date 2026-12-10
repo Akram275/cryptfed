@@ -84,9 +84,13 @@ class CrypTFed:
             current_pos += size
         return reshaped_weights
 
-    def _decrypt_and_reconstruct(self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient]) -> np.ndarray:
+    def _decrypt_and_reconstruct(self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient],
+                                 divisor: float = 1.0) -> np.ndarray:
         """
         The main decryption and reconstruction entry point, managed by the orchestrator.
+
+        `divisor` normalises results the server could not divide homomorphically
+        (see FederatedServer.global_model_divisor).
         """
         decrypted_padded_chunks = None
 
@@ -110,18 +114,7 @@ class CrypTFed:
         model_vec_len = sum(w.size for w in self.model_fn().get_weights())
         plaintext_result = self.server.fhe_manager.join_chunks(decrypted_padded_chunks, model_vec_len)
 
-        # Final de-quantization for integer schemes
-        if "integer" in self.server.aggregator.__class__.__name__.lower():
-            if hasattr(self.server.aggregator, 'total_weight'):
-
-                total_weight = self.server.aggregator.total_weight
-                result = plaintext_result / total_weight
-                return result   
-            else:
-                # Single model decryption - de-quantization already done by FHE manager
-                return plaintext_result
-        else:
-            return plaintext_result
+        return plaintext_result / divisor
 
     def _decrypt_global_weights(self) -> List[np.ndarray]:
         """Decrypt (if needed) and reshape the server's current global model."""
@@ -130,7 +123,8 @@ class CrypTFed:
             clients_for_decryption = self.clients
             if self.server.crypto_setting == "threshold":
                 clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-            vector = self._decrypt_and_reconstruct(global_model, clients_for_decryption)
+            vector = self._decrypt_and_reconstruct(global_model, clients_for_decryption,
+                                                   divisor=self.server.global_model_divisor)
         else:
             vector = np.concatenate([w.flatten() for w in global_model])
         return self._reshape_vector_to_model(vector)
@@ -202,7 +196,8 @@ class CrypTFed:
                     clients_for_decryption = self.clients
                     if self.server.crypto_setting == "threshold":
                         clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-                    plaintext_vector = self._decrypt_and_reconstruct(encrypted_model, clients_for_decryption)
+                    plaintext_vector = self._decrypt_and_reconstruct(encrypted_model, clients_for_decryption,
+                                                                     divisor=self.server.global_model_divisor)
                 else:
                     plaintext_vector = np.concatenate([w.flatten() for w in encrypted_model])
                 plaintext_weights = self._reshape_vector_to_model(plaintext_vector)

@@ -44,8 +44,8 @@ class SecureIntegerFedAvg(BaseAggregator):
             weighted_update = cc.EvalMult(encrypted_updates[i], ptx_weight_i)
             aggregated_sum = cc.EvalAdd(aggregated_sum, weighted_update)
         
-        # Store total weight for normalization during decryption
-        self.total_weight = total_weight
+        # The result is sum_i w_i * x_i: decryptors divide by this value.
+        self.output_divisor = total_weight
         
         end_time = time.time()
 

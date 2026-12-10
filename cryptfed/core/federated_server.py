@@ -93,6 +93,10 @@ class FederatedServer:
             logging.getLogger(__name__).info(f"Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
         self._model_template = model_fn()
         self.encrypted_global_model = None # The server's main state
+        # The encrypted global model holds `divisor * model`. Integer schemes
+        # cannot divide homomorphically, so their weighted sum is normalised by
+        # whoever decrypts it; every other path leaves the divisor at 1.
+        self.global_model_divisor = 1.0
 
     def init_session(self, clients: List[FederatedClient] = []):
         # State: UNINITIALIZED -> INITIALIZING_CRYPTO or IDLE
@@ -133,6 +137,7 @@ class FederatedServer:
         initial_weights_flat = np.concatenate([w.flatten() for w in initial_weights_list])
         weight_chunks = self.fhe_manager.split_vector(initial_weights_flat)
         self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_init")
+        self.global_model_divisor = 1.0
         
         # State: CRYPTO_READY -> MODEL_INITIALIZED -> IDLE
         if self.state_machine:
@@ -156,6 +161,7 @@ class FederatedServer:
         logging.getLogger(__name__).info("Server is re-encrypting the new global model...")
         weight_chunks = self.fhe_manager.split_vector(plaintext_vector)
         self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_re_encrypt")
+        self.global_model_divisor = 1.0
 
     def get_encrypted_global_model(self, for_broadcast: bool = False) -> Any:
         """
@@ -215,6 +221,7 @@ class FederatedServer:
             new_encrypted_model = aggregated_chunks
 
         self.encrypted_global_model = new_encrypted_model
+        self.global_model_divisor = float(getattr(self.aggregator, 'output_divisor', 1.0)) if self.use_fhe else 1.0
         
         # State: AGGREGATING_UPDATES -> MODEL_UPDATED -> IDLE
         if self.state_machine:
@@ -258,6 +265,8 @@ class FederatedServer:
             cc=self.fhe_manager.cc if self.fhe_manager else None
         )
         
+        self.global_model_divisor = 1.0
+
         # Handle result - could be chunks or flat vector
         if isinstance(aggregated_result, list) and len(aggregated_result) > 0:
             # Encrypted chunks from FHE aggregation
