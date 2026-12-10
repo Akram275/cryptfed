@@ -37,3 +37,10 @@ def test_weighted_average_is_respected(scheme):
     server.aggregate_and_update(payloads)
     out = m.join_chunks(m.decrypt(server.get_encrypted_global_model()), 4) / server.global_model_divisor
     np.testing.assert_allclose(out, np.full(4, 0.5), atol=1e-2)
+
+
+@pytest.mark.parametrize("scheme", ["bfv", "bgv"])
+def test_out_of_range_values_raise(scheme):
+    m = _server(scheme).fhe_manager
+    with pytest.raises(ValueError, match="range"):
+        m.encrypt(m.split_vector(np.array([m.max_abs_value * 2])), "c")
