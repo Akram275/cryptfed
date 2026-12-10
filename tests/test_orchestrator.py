@@ -81,3 +81,11 @@ def test_server_update_hook_replaces_the_aggregated_model(test_data, monkeypatch
     average = np.mean([np.concatenate([w.ravel() for w in c.model.get_weights()]) for c in clients], axis=0)
     returned = np.concatenate([w.ravel() for w in model.get_weights()])
     np.testing.assert_allclose(returned, start + 0.5 * (average - start), atol=1e-6)
+
+
+@pytest.mark.fhe
+def test_fhe_run_without_test_data():
+    # DECRYPTING_MODEL -> ROUND_COMPLETE used to be a forbidden transition.
+    model = CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=(None, None),
+                     use_fhe=True, fhe_scheme="ckks", num_rounds=2).run()
+    assert all(np.all(np.isfinite(w)) for w in model.get_weights())

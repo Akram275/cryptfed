@@ -230,6 +230,7 @@ class OrchestratorStateMachine(StateMachine):
             },
             OrchestratorState.DECRYPTING_MODEL: {
                 OrchestratorState.EVALUATING,
+                OrchestratorState.ROUND_COMPLETE,  # No test data: evaluation skipped
                 OrchestratorState.ERROR
             },
             OrchestratorState.EVALUATING: {
