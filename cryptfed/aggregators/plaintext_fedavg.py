@@ -14,7 +14,7 @@ class PlaintextFedAvg(BaseAggregator):
     def requires_plaintext_updates(self) -> bool:
         return True # This aggregator only works on plaintext data.
 
-    def aggregate(self, updates: List[np.ndarray], weights: List[float]) -> np.ndarray:
+    def aggregate(self, updates: List[np.ndarray], weights: List[float], **kwargs) -> np.ndarray:
         """
         Performs a simple weighted average on a list of plaintext model vectors.
         """

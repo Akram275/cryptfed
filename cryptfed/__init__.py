@@ -255,6 +255,8 @@ class CrypTFed:
                     pbar.update(1)
                     pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Client {client_idx}/{num_participating_clients}")
 
+                round_client_ids = [c.client_id for c in participating_clients]
+
                 # Detect payload mode: check if first payload is a ClientPayload object
                 from .core.payload import ClientPayload
                 is_payload_mode = isinstance(client_payloads[0], ClientPayload)
@@ -293,7 +295,8 @@ class CrypTFed:
                             weights.append(weight)
                         
                         pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Plaintext Aggregation")
-                        new_model_vector = self.server.aggregator.aggregate(plaintext_updates, weights)
+                        new_model_vector = self.server.aggregator.aggregate(
+                            plaintext_updates, weights, client_ids=round_client_ids, global_model=plaintext_vector)
 
                         self.server.encrypt_and_set_model(new_model_vector)
                     else:
@@ -309,9 +312,9 @@ class CrypTFed:
                                 for p in client_payloads:
                                     model_data = p.get_item("model_update").data
                                     legacy_payloads.append((model_data, p.weight))
-                                self.server.aggregate_and_update(legacy_payloads)
+                                self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector)
                             else:
-                                self.server.aggregate_and_update(client_payloads)
+                                self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
                 else:
                     # SCENARIO C: FHE is OFF, aggregation is on plaintext updates
                     if is_payload_mode and hasattr(self.server.aggregator, 'aggregate_payloads'):
@@ -322,9 +325,9 @@ class CrypTFed:
                         for p in client_payloads:
                             model_data = p.get_item("model_update").data
                             legacy_payloads.append((model_data, p.weight))
-                        self.server.aggregate_and_update(legacy_payloads)
+                        self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector)
                     else:
-                        self.server.aggregate_and_update(client_payloads)
+                        self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
 
                 end = time.time()
                 pbar.update(1)

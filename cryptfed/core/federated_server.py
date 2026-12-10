@@ -186,8 +186,14 @@ class FederatedServer:
             self.state_machine.transition_to(ServerState.BROADCASTING_MODEL)
         return self.encrypted_global_model
 
-    def aggregate_and_update(self, client_payloads: List[tuple]):
-        """Securely aggregates client models and updates the internal encrypted global model state."""
+    def aggregate_and_update(self, client_payloads: List[tuple], client_ids: List[str] = None,
+                             global_model: np.ndarray = None):
+        """Securely aggregates client models and updates the internal encrypted global model state.
+
+        Plaintext aggregators also receive the ids of the sending clients and
+        the flat global model the clients started from, which stateful or
+        update-based defences (FoolsGold, FLAME, server momentum) need.
+        """
         if not client_payloads: return
         
         # State: BROADCASTING_MODEL/IDLE -> RECEIVING_UPDATES -> AGGREGATING_UPDATES
@@ -205,7 +211,8 @@ class FederatedServer:
 
         new_encrypted_model = None
         if not self.use_fhe:
-            aggregated_vector = self.aggregator.aggregate(list(updates), list(weights))
+            aggregated_vector = self.aggregator.aggregate(list(updates), list(weights),
+                                                          client_ids=client_ids, global_model=global_model)
             temp_model = self._model_template
             current_pos = 0
             new_weights = []
