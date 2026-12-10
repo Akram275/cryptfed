@@ -165,6 +165,18 @@ class CrypTFed:
         else:
             return plaintext_result
 
+    def _decrypt_global_weights(self) -> List[np.ndarray]:
+        """Decrypt (if needed) and reshape the server's current global model."""
+        global_model = self.server.get_encrypted_global_model()
+        if self.server.use_fhe:
+            clients_for_decryption = self.clients
+            if self.server.crypto_setting == "threshold":
+                clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
+            vector = self._decrypt_and_reconstruct(global_model, clients_for_decryption)
+        else:
+            vector = np.concatenate([w.flatten() for w in global_model])
+        return self._reshape_vector_to_model(vector)
+
     def run(self):
         """Executes the entire federated learning simulation with a single static tqdm bar."""
         logger = logging.getLogger(__name__)
@@ -343,15 +355,7 @@ class CrypTFed:
                         self.state_machine.transition_to(OrchestratorState.EVALUATING)
                     
                     # Get the updated model weights AFTER aggregation
-                    eval_encrypted_model = self.server.get_encrypted_global_model()
-                    if self.server.use_fhe:
-                        clients_for_decryption = self.clients
-                        if self.server.crypto_setting == "threshold":
-                            clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-                        eval_plaintext_vector = self._decrypt_and_reconstruct(eval_encrypted_model, clients_for_decryption)
-                    else:
-                        eval_plaintext_vector = np.concatenate([w.flatten() for w in eval_encrypted_model])
-                    eval_plaintext_weights = self._reshape_vector_to_model(eval_plaintext_vector)
+                    eval_plaintext_weights = self._decrypt_global_weights()
                     
                     eval_model = self.model_fn()
                     eval_model.set_weights(eval_plaintext_weights)  # Use UPDATED weights
@@ -391,25 +395,17 @@ class CrypTFed:
                                             {"total_rounds": self.num_rounds})
         
         logger.info("\nFederated training finished.")
+        # Return the model produced by the last aggregation, not the model that
+        # was broadcast at the start of the last round.
         final_model = self.model_fn()
-        final_model.set_weights(plaintext_weights)
+        final_model.set_weights(self._decrypt_global_weights())
         return final_model
 
     def evaluate_and_export(self, filename: str):
         logger = logging.getLogger(__name__)
         logger.info("\n--- Evaluating final global model on the test set ---")
-        final_encrypted_model = self.server.get_encrypted_global_model()
-        final_plaintext_vector = None
-        if self.server.use_fhe:
-            clients_for_decryption = self.clients
-            if self.server.crypto_setting == "threshold":
-                clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-            final_plaintext_vector = self._decrypt_and_reconstruct(final_encrypted_model, clients_for_decryption)
-        else:
-            final_plaintext_vector = np.concatenate([w.flatten() for w in final_encrypted_model])
-
         final_model = self.model_fn()
-        final_model.set_weights(self._reshape_vector_to_model(final_plaintext_vector))
+        final_model.set_weights(self._decrypt_global_weights())
 
         loss, accuracy = final_model.evaluate(self.x_test, self.y_test, verbose=2)
         logger.info(f"Final Global Model Accuracy: {accuracy:.4f}")
