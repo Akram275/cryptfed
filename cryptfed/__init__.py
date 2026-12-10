@@ -18,7 +18,7 @@ from .core.protocol_state import (
 )
 
 def configure_logging(level=logging.INFO):
-    """Configure logging for the Synergia package.
+    """Configure logging for the CrypTFed package.
     
     Args:
         level: The logging level to set. Can be logging.DEBUG, logging.INFO,
@@ -36,12 +36,17 @@ from typing import List, Callable, Tuple, Dict, Any
 
 class CrypTFed:
     """
-    The main orchestrator for a CrypTFed federated learning experiment.
-    This class handles the setup, execution, and all decryption ceremonies,
-    ensuring the server remains zero-knowledge.
-    
-    The protocol state machine is always enabled to ensure formal protocol
-    execution, provide audit trails, and validate state transitions.
+    The main orchestrator for a CrypTFed federated learning simulation.
+
+    It runs the setup, the training rounds and the decryptions. Decryptions
+    are always performed by clients: in single-key mode by a client holding
+    the shared secret key, in threshold mode by all key holders together.
+    The server only holds public key material and never decrypts. The
+    decrypted global model is given to the clients every round (they train
+    on it), so it is not hidden from them.
+
+    The protocol state machine is always enabled: it checks the order of
+    protocol steps at runtime and records an audit trail.
     """
     def __init__(self,
                  model_fn: Callable,

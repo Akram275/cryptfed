@@ -2,15 +2,17 @@
 Protocol State Machine for CrypTFed Federated Learning
 ======================================================
 
-This module implements a formal state machine for the federated learning protocol,
-ensuring that all entities (clients, server, orchestrator) perform the correct
-actions during the appropriate protocol phases.
+This module implements a runtime state machine for the federated learning
+protocol, checking that all entities (clients, server, orchestrator) perform
+their actions in the expected order.
 
-The state machine enforces:
+The state machine enforces, at runtime:
 - Proper initialization sequences
 - Correct operation ordering
 - Validation of state transitions
-- Academic rigor in protocol execution
+
+It is a runtime check of the simulation's control flow, not a formal
+verification of the protocol or of its security.
 """
 
 from enum import Enum, auto

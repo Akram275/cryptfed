@@ -20,8 +20,10 @@ except ImportError:
 class FederatedServer:
     """
     A stateful cryptographic worker. It holds an encrypted model and performs
-    aggregation, but it NEVER decrypts. Decryption is orchestrated externally.
-    The high-level wrapper Synergia orchestartes decryptions, either in single_key or threshold modes.
+    aggregation, but it holds no secret key and cannot decrypt: in single-key
+    mode it only has a public view of the FHE manager, in threshold mode it
+    only relays public shares through the ThresholdChannel. Decryptions are
+    run by the CrypTFed orchestrator through the clients.
     """
     def __init__(self, model_fn: Callable,
                  crypto_setting: str = "single_key",
