@@ -213,6 +213,7 @@ class FederatedServer:
                 if "integer" in self.aggregator.__class__.__name__.lower():
                     agg_kwargs['cc'] = self.fhe_manager.cc
                     agg_kwargs['vec_len'] = self.fhe_manager.slot_count
+                    agg_kwargs['max_total_weight'] = self.fhe_manager.MAX_TOTAL_WEIGHT
                 elif "securekrum" in self.aggregator.__class__.__name__.lower():
                     agg_kwargs['cc'] = self.fhe_manager.cc
                     agg_kwargs['fhe_manager'] = self.fhe_manager

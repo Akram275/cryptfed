@@ -10,7 +10,19 @@ class IntegerEncodingMixin:
     A value x is encoded as round(x * quantization_scale), centred in
     (-p/2, p/2]. Managers using this mixin must set `self.cc`,
     `self.slot_count` and `self.quantization_scale`.
+
+    Aggregation computes sum_i w_i * q(x_i) mod p with integer weights w_i, so
+    the encoding is only exact while |x| * scale * sum_i w_i < p/2. The
+    integer aggregator keeps sum_i w_i <= MAX_TOTAL_WEIGHT.
     """
+
+    MAX_TOTAL_WEIGHT = 2 ** 11
+
+    @property
+    def max_abs_value(self) -> float:
+        """Largest |x| that stays exact after a weighted aggregation."""
+        p = self.cc.GetPlaintextModulus()
+        return (p // 2) / (self.quantization_scale * self.MAX_TOTAL_WEIGHT)
 
     def _quantize(self, chunk: np.ndarray) -> List[int]:
         quantized = (np.asarray(chunk) * self.quantization_scale).round().astype(np.int64).tolist()
