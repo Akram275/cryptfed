@@ -61,3 +61,25 @@ def test_joint_relinearization_key_supports_products(scheme):
     out = orch._decrypt_and_reconstruct([prod], orch.server.key_holders)[:4]
     # Product of two values at scale 2^16 comes back at scale 2^32.
     np.testing.assert_allclose(out / m.quantization_scale, x * x, atol=1e-3)
+
+
+@pytest.mark.parametrize("scheme", ["threshold_ckks", "threshold_bfv"])
+def test_decryption_requires_every_key_holder(scheme):
+    orch = _session(scheme)
+    model = orch.server.get_encrypted_global_model()
+    holders = orch.server.key_holders
+    with pytest.raises(ValueError, match="all 3 key holders"):
+        orch._decrypt_and_reconstruct(model, holders[:2])
+    outsider = [c for c in orch.clients if c not in holders][0]
+    with pytest.raises(RuntimeError, match="secret key share"):
+        orch._decrypt_and_reconstruct(model, holders[:2] + [outsider])
+
+
+def test_joint_keys_support_ckks_products_and_sums():
+    orch = _session("threshold_ckks")
+    m, cc = orch.server.fhe_manager, orch.server.fhe_manager.cc
+    x = np.zeros(m.slot_count); x[:3] = [1.0, 2.0, 3.0]
+    ct = m.encrypt(m.split_vector(x), "c")[0].data
+    total = cc.EvalSum(cc.EvalMult(ct, ct), m.slot_count)
+    out = orch._decrypt_and_reconstruct([total], orch.server.key_holders)
+    assert abs(out[0] - 14.0) < 1e-4

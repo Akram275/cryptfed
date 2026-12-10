@@ -84,32 +84,34 @@ class CrypTFed:
             current_pos += size
         return reshaped_weights
 
-    def _decrypt_and_reconstruct(self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient],
+    def _decryption_parties(self) -> List[FederatedClient]:
+        """Clients able to decrypt: a key-sharing client (single key) or all key holders (threshold)."""
+        if self.server.crypto_setting == "threshold":
+            return list(self.server.key_holders)
+        return [self.clients[0]]
+
+    def _decrypt_and_reconstruct(self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient] = None,
                                  divisor: float = 1.0) -> np.ndarray:
         """
         The main decryption and reconstruction entry point, managed by the orchestrator.
 
-        `divisor` normalises results the server could not divide homomorphically
-        (see FederatedServer.global_model_divisor).
+        Decryption is always done by clients: one key-sharing client in
+        single-key mode, every key holder in threshold mode. `divisor`
+        normalises results the server could not divide homomorphically (see
+        FederatedServer.global_model_divisor).
         """
-        decrypted_padded_chunks = None
+        if clients_for_decryption is None:
+            clients_for_decryption = self._decryption_parties()
 
         if self.server.crypto_setting == "single_key":
-            #print("Orchestrator asking a client to decrypt the global model...")
-            decrypted_padded_chunks = self.clients[0].decrypt_model_chunks(encrypted_model)
-        elif self.server.crypto_setting == "threshold":
-            #print("Orchestrator starting collaborative decryption...")
-            decrypted_padded_chunks = []
-            
-            for chunk in encrypted_model:
-                dec_shares = [client.get_decryption_share(self.server.fhe_manager.cc, chunk) for client in clients_for_decryption]
-                if "ckks" in self.server.fhe_scheme:
-                    raw_chunk = chunk.data
-                else:
-                    raw_chunk = chunk
-                dec_shares.insert(0, raw_chunk)
-                decrypted_chunk = self.server.fhe_manager.merge_decryption_shares(dec_shares)
-                decrypted_padded_chunks.append(decrypted_chunk)
+            decrypted_padded_chunks = clients_for_decryption[0].decrypt_model_chunks(encrypted_model)
+        else:
+            channel = self.server.threshold_channel
+            manager = self.server.fhe_manager
+            decrypted_padded_chunks = [
+                manager.merge_decryption_shares(channel.collect_decryption_shares(clients_for_decryption, chunk))
+                for chunk in encrypted_model
+            ]
 
         model_vec_len = sum(w.size for w in self.model_fn().get_weights())
         plaintext_result = self.server.fhe_manager.join_chunks(decrypted_padded_chunks, model_vec_len)
@@ -120,11 +122,7 @@ class CrypTFed:
         """Decrypt (if needed) and reshape the server's current global model."""
         global_model = self.server.get_encrypted_global_model()
         if self.server.use_fhe:
-            clients_for_decryption = self.clients
-            if self.server.crypto_setting == "threshold":
-                clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-            vector = self._decrypt_and_reconstruct(global_model, clients_for_decryption,
-                                                   divisor=self.server.global_model_divisor)
+            vector = self._decrypt_and_reconstruct(global_model, divisor=self.server.global_model_divisor)
         else:
             vector = np.concatenate([w.flatten() for w in global_model])
         return self._reshape_vector_to_model(vector)
@@ -209,10 +207,7 @@ class CrypTFed:
                 encrypted_model = self.server.get_encrypted_global_model(for_broadcast=True)
 
                 if self.server.use_fhe:
-                    clients_for_decryption = self.clients
-                    if self.server.crypto_setting == "threshold":
-                        clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-                    plaintext_vector = self._decrypt_and_reconstruct(encrypted_model, clients_for_decryption,
+                    plaintext_vector = self._decrypt_and_reconstruct(encrypted_model,
                                                                      divisor=self.server.global_model_divisor)
                 else:
                     plaintext_vector = np.concatenate([w.flatten() for w in encrypted_model])
@@ -267,8 +262,7 @@ class CrypTFed:
                             else:
                                 encrypted_update, weight = payload
                                 
-                            clients_for_decryption = random.sample(self.server.key_holders, self.server.threshold_parties)
-                            decrypted_vector = self._decrypt_and_reconstruct(encrypted_update, clients_for_decryption)
+                            decrypted_vector = self._decrypt_and_reconstruct(encrypted_update)
                             plaintext_updates.append(decrypted_vector)
                             weights.append(weight)
                         

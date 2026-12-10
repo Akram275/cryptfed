@@ -58,3 +58,21 @@ class ThresholdChannel:
         self.num_parties = len(key_holders)
         logger.info("--- Channel: key generation complete ---")
         return joint_public_key
+
+    def collect_decryption_shares(self, key_holders: List[Any], ciphertext: Any) -> List[Any]:
+        """
+        Collects the partial decryptions of one ciphertext: a lead share from
+        the first key holder and a main share from every other one.
+
+        All key holders must take part: OpenFHE's multiparty decryption is
+        n-of-n, and fusing an incomplete set returns garbage (BFV/BGV) or
+        fails (CKKS), so an incomplete set is refused here.
+        """
+        if not self.num_parties:
+            raise RuntimeError("Key generation has not been run on this channel.")
+        if len(key_holders) != self.num_parties or len({id(c) for c in key_holders}) != self.num_parties:
+            raise ValueError(f"Threshold decryption needs all {self.num_parties} key holders, "
+                             f"got {len(key_holders)}.")
+        shares = [key_holders[0].get_decryption_share(self.cc, ciphertext, lead=True)]
+        shares += [client.get_decryption_share(self.cc, ciphertext) for client in key_holders[1:]]
+        return shares
