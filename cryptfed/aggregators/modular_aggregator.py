@@ -120,7 +120,13 @@ class GraphBasedAggregator(ModularAggregator):
     
     This allows users to define custom aggregation logic that is validated
     for FHE compatibility before execution.
+
+    Variables available to the graph, for the i-th payload of the round:
+      update_{i}   the model update
+      weight_{i}   the client weight (sample count)
+      {name}_{i}   any other payload item, e.g. fairness_{i}
     """
+    RESERVED_ITEM_NAMES = {"update", "weight"}
     
     def __init__(self, graph: Optional[FHEComputationGraph] = None,
                  benchmark_manager: Any = None):
@@ -174,10 +180,13 @@ class GraphBasedAggregator(ModularAggregator):
             # Extract other items (statistics, fairness metrics, etc.)
             for name, item in payload.items.items():
                 if name != "model_update":
-                    # Keyed positionally (matching update_{i}/weight_{i} above) rather than
-                    # by client_id, since payload order can be shuffled by client sampling
-                    # between rounds while graphs reference variables by position.
-                    var_name = f"{i}_{name}"
+                    # Keyed positionally as {name}_{i}, like update_{i}/weight_{i}
+                    # above and the variables CommonGraphPatterns expect, rather
+                    # than by client_id, since payload order can be shuffled by
+                    # client sampling between rounds.
+                    if name in self.RESERVED_ITEM_NAMES or name.startswith("norm_"):
+                        raise ValueError(f"Payload item name '{name}' is reserved for graph variables.")
+                    var_name = f"{name}_{i}"
                     # Unwrap single-element lists for encrypted scalars
                     data = item.data
                     if isinstance(data, list) and len(data) == 1:

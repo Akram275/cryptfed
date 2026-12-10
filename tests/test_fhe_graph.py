@@ -46,3 +46,14 @@ def test_depth_depends_on_scheme_and_operands():
     scaled = FHEGraphBuilder("s").scalar_multiply("a", 0.1, "t").multiply("t", "b", "out").build()
     assert scaled.estimate_depth("ckks") == 2 and scaled.estimate_depth("bgv") == 1
     assert scaled.estimate_depth() == 2            # CKKS by default
+
+
+def test_payload_items_are_exposed_as_name_index():
+    payloads = []
+    for i in range(2):
+        b = PayloadBuilder(f"c{i}", 1).add_model_update(np.ones(2) * i, encrypted=False)
+        b.add_statistic("fairness", 0.5 + i)
+        payloads.append(b.build())
+    variables = GraphBasedAggregator()._extract_variables(payloads)
+    assert variables["fairness_0"] == 0.5 and variables["fairness_1"] == 1.5
+    assert "0_fairness" not in variables
