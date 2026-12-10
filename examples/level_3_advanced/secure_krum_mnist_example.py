@@ -14,7 +14,7 @@ Key features demonstrated:
   • Sign Flipping: Inverts the sign of all model weights
   • Label Shuffling: Randomly permutes training labels
   • Gradient Ascent: Uses negative learning rate to maximize loss
-- Comparison across different FHE schemes (CKKS vs BFV)
+- Comparison of single-key and threshold CKKS (SecureKrum is CKKS-only)
 - Performance benchmarking with Byzantine tolerance
 - Privacy-preserving Byzantine robustness analysis
 """
@@ -62,7 +62,7 @@ def run_secure_krum_experiment(fhe_scheme="ckks", num_byzantine=1, attack_type="
     Run federated learning with SecureKrum aggregation.
     
     Args:
-        fhe_scheme: FHE scheme to use ("ckks" or "bfv")
+        fhe_scheme: FHE scheme to use ("ckks" or "threshold_ckks")
         num_byzantine: Number of Byzantine clients to simulate
         attack_type: Type of Byzantine attack ("random_noise", "sign_flipping", "label_shuffling", "gradient_ascent")
     """
@@ -126,6 +126,8 @@ def run_secure_krum_experiment(fhe_scheme="ckks", num_byzantine=1, attack_type="
         "clients": clients,
         "use_fhe": True,
         "fhe_scheme": fhe_scheme,
+        "crypto_setting": "threshold" if fhe_scheme.startswith("threshold") else "single_key",
+        "threshold_parties": 3,
         "aggregator_name": "secure_krum",  # Use SecureKrum aggregator
         "aggregator_args": {"f": num_byzantine},  # Tolerate num_byzantine Byzantine clients
         "num_rounds": 3,
@@ -176,11 +178,12 @@ def run_comparison_experiment():
     # Test SecureKrum with different FHE schemes and Byzantine attacks
     test_configurations = [
         # (scheme, attack_type, num_byzantine)
+        # SecureKrum is CKKS-only: BFV/BGV squared distances overflow the plaintext modulus.
         ("ckks", "random_noise", 1),
         ("ckks", "sign_flipping", 1),
-        ("bfv", "random_noise", 1),
-        ("bfv", "sign_flipping", 1),
-        ("bgv", "label_shuffling", 1),
+        ("ckks", "label_shuffling", 1),
+        ("threshold_ckks", "random_noise", 1),
+        ("threshold_ckks", "sign_flipping", 1),
     ]
     
     for scheme, attack_type, num_byzantine in test_configurations:

@@ -88,7 +88,7 @@ aggregators = {
     "trimmed_mean": {"beta": 2},         # Basic outlier removal
     "krum": {"f": 4},                    # Single best update selection  
     "multi_krum": {"f": 4, "m": 8},      # Multiple good updates
-    "flame": {"cluster_threshold": 0.6}, # Clustering-based
+    "flame": {"noise_lambda": 0.001},     # Clustering, clipping and noising
     "fools_gold": {"memory_size": 5},    # Historical analysis
     "secure_krum": {"f": 4},             # Encrypted Byzantine-robust
 }
@@ -104,7 +104,7 @@ config = {
     "num_rounds": 100,                    # Longer training
     "enable_benchmarking": True,          # Monitor performance
     "crypto_setting": "threshold",        # Multi-party security
-    "threshold_parties": 10,              # Higher security threshold
+    "threshold_parties": 10,              # 10 key holders, all needed to decrypt
 }
 ```
 
@@ -233,7 +233,7 @@ Use these examples to research:
 experiments = [
     {"attack": "label_shuffling", "aggregator": "krum", "f": 4},
     {"attack": "sign_flipping", "aggregator": "trimmed_mean", "beta": 2},
-    {"attack": "random_noise", "aggregator": "flame", "threshold": 0.6},
+    {"attack": "random_noise", "aggregator": "flame", "noise_lambda": 0.001},
     # ... systematic comparison
 ]
 

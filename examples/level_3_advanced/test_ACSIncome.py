@@ -80,7 +80,7 @@ LOCAL_EPOCHS_PER_ROUND = 1
 USE_FHE = True
 FHE_SCHEME = "threshold_ckks"
 CRYPTO_SETTING = "threshold" # "single_key" or "threshold"
-AGGREGATOR = "auto" # "auto" or "trimmed_mean"
+AGGREGATOR = "auto" # "auto", or "trimmed_mean" with USE_FHE=False (or allow_individual_decryption=True)
 
 
 # --- Client and Model Initialization ---

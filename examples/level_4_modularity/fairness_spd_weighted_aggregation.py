@@ -148,7 +148,7 @@ def main():
     print("\n" + "="*80)
     print("FAIRNESS-AWARE FEDERATED LEARNING DEMO".center(80))
     print("Dataset: ACSIncome | Metric: Statistical Parity Difference (SPD)".center(80))
-    print("Security: Threshold CKKS (5-of-10)".center(80))
+    print("Security: Threshold CKKS (5 key holders among 10 clients, all 5 needed to decrypt)".center(80))
     print("="*80 + "\n")
 
     # Step 1: Load ACSIncome Data

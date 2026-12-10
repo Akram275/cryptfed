@@ -6,7 +6,7 @@ Explore advanced CrypTFed features including FHE encryption, threshold cryptogra
 
 ### 1. `threshold_fhe_mnist.py`
 **Threshold FHE with comprehensive logging**
-- Threshold CKKS encryption (3-of-8 scheme)
+- Threshold CKKS encryption (7 key holders, all 7 needed to decrypt)
 - Non-IID data distribution  
 - Comprehensive logging setup
 - Benchmark manager integration
@@ -17,7 +17,7 @@ python threshold_fhe_mnist.py
 ```
 
 **Key Features:**
-- Threshold cryptography requiring 3 clients to decrypt
+- Threshold cryptography: every key holder takes part in each decryption
 - Non-IID data (each client has subset of digit classes)
 - Detailed progress logging
 - Benchmark CSV export
@@ -48,7 +48,7 @@ After completing Level 2, you'll understand:
    orchestrator = CrypTFed(
        crypto_setting="threshold",
        fhe_scheme="threshold_ckks", 
-       threshold_parties=3,  # Need 3 clients to decrypt
+       threshold_parties=3,  # 3 key holders (the first 3 clients); all 3 are needed to decrypt
        ...
    )
    ```
