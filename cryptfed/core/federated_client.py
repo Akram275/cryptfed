@@ -4,7 +4,6 @@ import time
 from openfhe import *
 import openfhe_numpy as onp
 import logging
-import tensorflow as tf
 import random
 import os
 
@@ -79,15 +78,27 @@ class FederatedClient:
         # Set NumPy random seed
         np.random.seed(seed)
 
-        # Set TensorFlow random seed
-        tf.random.set_seed(seed)
-
-        # Enable deterministic operations in TensorFlow (if not already set)
+        # TensorFlow is imported here rather than at module level so that the
+        # FHE and aggregation code can be used (and tested) without it.
         try:
-            tf.config.experimental.enable_op_determinism()
-        except (AttributeError, RuntimeError):
-            # For older TensorFlow versions or if already enabled
-            os.environ['TF_DETERMINISTIC_OPS'] = '1'
+            import tensorflow as tf
+        except ImportError:
+            tf = None
+
+        if tf is not None:
+            tf.random.set_seed(seed)
+            # Enable deterministic operations in TensorFlow (if not already set)
+            try:
+                tf.config.experimental.enable_op_determinism()
+            except (AttributeError, RuntimeError):
+                # For older TensorFlow versions or if already enabled
+                os.environ['TF_DETERMINISTIC_OPS'] = '1'
+        else:
+            try:
+                import keras
+                keras.utils.set_random_seed(seed)
+            except ImportError:
+                pass
 
         # Set environment variables for determinism
         os.environ['PYTHONHASHSEED'] = str(seed)
