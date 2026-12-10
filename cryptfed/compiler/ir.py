@@ -1,0 +1,300 @@
+"""Hash-consed expression DAG for homomorphic aggregation rules.
+
+Every node is immutable and identified by an integer id, so structurally equal
+subexpressions are shared (common-subexpression elimination is built in) and any
+property of a node (shape, encryption, depth) is memoised on its id.
+
+Node kinds
+    var      (name, shape, enc)   leaf: a client model, the global model, a client metric
+    const    value                plaintext scalar known to the server
+    add      (a, b)
+    neg      (a,)                 free in CKKS (EvalNegate)
+    mul      (a, b)               ct*ct consumes a level, so does ct*const unless const = +-1
+    sumslots (a,)                 sum of all entries of a vector -> scalar (rotate-and-sum)
+    cheb     (a,) + coeffs        OpenFHE Chebyshev series on [lo, hi]
+
+Shapes: 'vec' is model-sized and split into ciphertext chunks when executed;
+'scal' is one ciphertext holding the same value in every slot.
+
+Depth follows CKKS with FLEXIBLEAUTO rescaling: every multiplication by a
+ciphertext or by a plaintext constant other than +-1 consumes one level.
+"""
+import math
+from typing import Dict, Tuple
+
+import numpy as np
+
+
+def cheb_depth(degree: int) -> int:
+    """Levels consumed by OpenFHE's EvalChebyshevSeries (measured: 7 -> 5, 15 -> 6, 31 -> 7)."""
+    return math.ceil(math.log2(degree + 1)) + 2
+
+
+class Graph:
+    def __init__(self):
+        self.nodes = []      # id -> (op, args, attr)
+        self.index = {}
+        self.domains: Dict[int, Tuple[float, float]] = {}   # declared value ranges
+        self._shape, self._enc, self._depth, self._zp = {}, {}, {}, {}
+
+    # ---------------------------------------------------------------- building
+    def mk(self, op, args=(), attr=None):
+        key = (op, tuple(args), attr)
+        nid = self.index.get(key)
+        if nid is None:
+            nid = len(self.nodes)
+            self.nodes.append(key)
+            self.index[key] = nid
+        return nid
+
+    def op(self, n):
+        return self.nodes[n][0]
+
+    def args(self, n):
+        return self.nodes[n][1]
+
+    def attr(self, n):
+        return self.nodes[n][2]
+
+    def is_const(self, n):
+        return self.nodes[n][0] == 'const'
+
+    def cval(self, n):
+        return self.nodes[n][2]
+
+    def var(self, name, shape, enc=True):
+        return self.mk('var', (), (name, shape, bool(enc)))
+
+    def const(self, v):
+        v = float(v)
+        return self.mk('const', (), 0.0 if v == 0.0 else v)
+
+    def add(self, a, b):
+        if self.is_const(a) and self.is_const(b):
+            return self.const(self.cval(a) + self.cval(b))
+        if self.is_const(a) and self.cval(a) == 0.0:
+            return b
+        if self.is_const(b) and self.cval(b) == 0.0:
+            return a
+        a, b = sorted((a, b))
+        return self.mk('add', (a, b))
+
+    def neg(self, a):
+        if self.is_const(a):
+            return self.const(-self.cval(a))
+        if self.op(a) == 'neg':
+            return self.args(a)[0]
+        return self.mk('neg', (a,))
+
+    def sub(self, a, b):
+        return self.add(a, self.neg(b))
+
+    def mul(self, a, b):
+        if self.is_const(a) and self.is_const(b):
+            return self.const(self.cval(a) * self.cval(b))
+        if self.is_const(b):
+            a, b = b, a
+        if self.is_const(a):
+            c = self.cval(a)
+            if c == 1.0:
+                return b
+            if c == -1.0:
+                return self.neg(b)
+            if c == 0.0:
+                return self.const(0.0)
+        a, b = sorted((a, b))
+        return self.mk('mul', (a, b))
+
+    def sumslots(self, a):
+        return self.mk('sumslots', (a,))
+
+    def cheb(self, a, coeffs, lo, hi):
+        return self.mk('cheb', (a,), (tuple(float(c) for c in coeffs), float(lo), float(hi)))
+
+    def rebuild(self, op, args, attr):
+        if op == 'add':
+            return self.add(*args)
+        if op == 'mul':
+            return self.mul(*args)
+        if op == 'neg':
+            return self.neg(args[0])
+        if op == 'sumslots':
+            return self.sumslots(args[0])
+        return self.mk(op, args, attr)
+
+    def sum_list(self, terms):
+        acc = terms[0]
+        for t in terms[1:]:
+            acc = self.add(acc, t)
+        return acc
+
+    # ---------------------------------------------------------------- analysis
+    def shape(self, n):
+        s = self._shape.get(n)
+        if s is None:
+            op, args, attr = self.nodes[n]
+            if op == 'var':
+                s = attr[1]
+            elif op in ('const', 'sumslots'):
+                s = 'scal'
+            else:
+                s = 'vec' if any(self.shape(a) == 'vec' for a in args) else 'scal'
+            self._shape[n] = s
+        return s
+
+    def enc(self, n):
+        e = self._enc.get(n)
+        if e is None:
+            op, args, attr = self.nodes[n]
+            if op == 'var':
+                e = attr[2]
+            elif op == 'const':
+                e = False
+            else:
+                e = any(self.enc(a) for a in args)
+            self._enc[n] = e
+        return e
+
+    def zero_padded(self, n):
+        """For a vector: are the padding slots of its last chunk guaranteed zero?
+
+        Model vectors are zero-padded to whole ciphertexts. Products keep the
+        padding at zero, but adding a scalar (or applying a polynomial) fills it,
+        which would make a later slot sum count the padding.
+        """
+        z = self._zp.get(n)
+        if z is None:
+            op, args, attr = self.nodes[n]
+            if self.shape(n) != 'vec':
+                z = True
+            elif op == 'var':
+                z = True
+            elif op in ('add',):
+                z = all(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
+            elif op == 'neg':
+                z = self.zero_padded(args[0])
+            elif op == 'mul':
+                z = any(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
+            else:
+                z = False
+            self._zp[n] = z
+        return z
+
+    def depth(self, n):
+        d = self._depth.get(n)
+        if d is None:
+            op, args, attr = self.nodes[n]
+            if op in ('var', 'const'):
+                d = 0
+            elif op in ('add', 'neg', 'sumslots'):
+                d = max(self.depth(a) for a in args if self.enc(a)) if self.enc(n) else 0
+            elif op == 'mul':
+                a, b = args
+                if self.enc(a) and self.enc(b):
+                    d = max(self.depth(a), self.depth(b)) + 1
+                elif self.enc(n):
+                    c, x = (a, b) if self.is_const(a) else (b, a)
+                    d = self.depth(x) + (0 if abs(self.cval(c)) == 1.0 else 1)
+                else:
+                    d = 0
+            elif op == 'cheb':
+                d = self.depth(args[0]) + cheb_depth(len(attr[0]) - 1)
+            else:
+                raise ValueError(op)
+            self._depth[n] = d
+        return d
+
+    def topo(self, root):
+        """Nodes reachable from root (or a tuple of roots), children first."""
+        roots = root if isinstance(root, tuple) else (root,)
+        order, seen = [], set()
+        for r in roots:
+            stack = [(r, False)]
+            while stack:
+                n, done = stack.pop()
+                if done:
+                    order.append(n)
+                    continue
+                if n in seen:
+                    continue
+                seen.add(n)
+                stack.append((n, True))
+                for a in self.args(n):
+                    if a not in seen:
+                        stack.append((a, False))
+        return order
+
+    def users(self, root):
+        u = {}
+        for n in self.topo(root):
+            for a in self.args(n):
+                u.setdefault(a, []).append(n)
+        return u
+
+    def counts(self, root, chunks: int):
+        """Static operation counts; vector operations count once per chunk.
+        'sums' counts rotate-and-sum calls (chunks are added first, then one call)."""
+        c = dict(ctct=0, ptct=0, add=0, sums=0, cheb=0)
+        for n in self.topo(root):
+            if not self.enc(n):
+                continue
+            op, args, _ = self.nodes[n]
+            k = chunks if self.shape(n) == 'vec' else 1
+            if op == 'mul':
+                a, b = args
+                if self.enc(a) and self.enc(b):
+                    c['ctct'] += k
+                elif abs(self.cval(a if self.is_const(a) else b)) != 1.0:
+                    c['ptct'] += k
+            elif op in ('add', 'neg'):
+                c['add'] += k
+            elif op == 'sumslots':
+                c['sums'] += 1
+                c['add'] += (chunks - 1) if self.shape(args[0]) == 'vec' else 0
+            elif op == 'cheb':
+                c['cheb'] += k
+        return c
+
+    # ------------------------------------------------------------ evaluation
+    def eval_plain(self, root, inputs):
+        """Evaluate with numpy: vec leaves are arrays, scal leaves floats."""
+        val = {}
+        for n in self.topo(root):
+            op, args, attr = self.nodes[n]
+            if op == 'var':
+                v = inputs[attr[0]]
+            elif op == 'const':
+                v = attr
+            elif op == 'add':
+                v = val[args[0]] + val[args[1]]
+            elif op == 'neg':
+                v = -val[args[0]]
+            elif op == 'mul':
+                v = val[args[0]] * val[args[1]]
+            elif op == 'sumslots':
+                v = float(np.sum(val[args[0]]))
+            elif op == 'cheb':
+                coeffs, lo, hi = attr
+                t = (2 * np.asarray(val[args[0]]) - (lo + hi)) / (hi - lo)
+                v = np.polynomial.chebyshev.chebval(t, coeffs)
+            val[n] = v
+        if isinstance(root, tuple):
+            return tuple(val[r] for r in root)
+        return val[root]
+
+    # ------------------------------------------------------------ rewriting
+    def substitute(self, root, old, new):
+        memo = {old: new}
+
+        def go(n):
+            r = memo.get(n)
+            if r is not None:
+                return r
+            op, args, attr = self.nodes[n]
+            r = n if not args else self.rebuild(op, [go(a) for a in args], attr)
+            memo[n] = r
+            return r
+        return tuple(go(r) for r in root) if isinstance(root, tuple) else go(root)
+
+    def size(self, root):
+        return len(self.topo(root))
