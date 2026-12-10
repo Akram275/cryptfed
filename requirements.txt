@@ -1,6 +1,7 @@
 # Core dependencies for CrypTFed
 numpy>=1.21.0
 tensorflow>=2.8.0
+openfhe>=1.3.0
 openfhe-numpy>=0.1.0
 tqdm>=4.60.0
 pandas>=1.3.0
