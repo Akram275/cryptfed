@@ -1,8 +1,39 @@
 from .base_aggregator import BaseAggregator
-from typing import List, Any
+from typing import List, Any, Optional
 import numpy as np
 import time
 import logging
+
+
+def resolve_krum_f(f: Optional[int], n: int) -> int:
+    """Number of tolerated Byzantine clients for n updates.
+
+    Krum's guarantee needs n >= 2f + 3 (so that each score sums n - f - 2 >= 1
+    neighbour distances). f=None picks the largest such f.
+    """
+    if n < 3:
+        raise ValueError(f"Krum needs at least 3 updates, got {n}.")
+    if f is None:
+        return (n - 3) // 2
+    if f < 0:
+        raise ValueError("f must be non-negative.")
+    if n < 2 * f + 3:
+        raise ValueError(f"Krum requires n >= 2f + 3, but got n={n}, f={f}")
+    return f
+
+
+def krum_scores(squared_distances: np.ndarray, f: int) -> np.ndarray:
+    """Krum score of each update: sum of its n - f - 2 smallest squared distances to the others."""
+    n = len(squared_distances)
+    d = np.array(squared_distances, dtype=np.float64)
+    np.fill_diagonal(d, np.inf)
+    return np.sort(d, axis=1)[:, :n - f - 2].sum(axis=1)
+
+
+def pairwise_squared_distances(updates: List[np.ndarray]) -> np.ndarray:
+    x = np.stack([np.asarray(u, dtype=np.float64) for u in updates])
+    sq = np.sum(x * x, axis=1)
+    return np.maximum(sq[:, None] + sq[None, :] - 2.0 * x @ x.T, 0.0)
 
 class Krum(BaseAggregator):
     """
@@ -14,11 +45,11 @@ class Krum(BaseAggregator):
     
     Note: This requires plaintext updates for distance computations.
     """
-    def __init__(self, f: int = 0, benchmark_manager: Any = None):
+    def __init__(self, f: Optional[int] = None, benchmark_manager: Any = None):
         """
         Args:
             f: Maximum number of Byzantine clients the algorithm should tolerate.
-               If f=0, it will be automatically set to (n-1)//2 where n is the number of clients.
+               None picks the largest f allowed by n >= 2f + 3.
         """
         super().__init__(benchmark_manager)
         self.f = f
@@ -35,35 +66,12 @@ class Krum(BaseAggregator):
             raise ValueError("Cannot aggregate an empty list of updates.")
         
         n = len(updates)
-        if self.f == 0:
-            f = (n - 1) // 2  # Default: tolerate up to half of the clients being Byzantine
-        else:
-            f = self.f
-            
-        if n <= 2 * f:
-            raise ValueError(f"Krum requires n > 2f, but got n={n}, f={f}")
+        f = resolve_krum_f(self.f, n)
 
         logging.getLogger(__name__).info(f"Starting Krum aggregation of {n} updates, tolerating {f} Byzantine clients...")
         start_time = time.time()
 
-        # Convert to numpy array for easier computation
-        updates_array = np.array(updates)
-        
-        # Compute pairwise squared distances
-        distances = np.zeros((n, n))
-        for i in range(n):
-            for j in range(i + 1, n):
-                dist = np.linalg.norm(updates_array[i] - updates_array[j]) ** 2
-                distances[i, j] = dist
-                distances[j, i] = dist
-
-        # For each client, compute the score (sum of distances to n-f-2 closest neighbors)
-        scores = np.zeros(n)
-        for i in range(n):
-            # Sort distances to other clients (excluding self)
-            client_distances = np.sort(distances[i])
-            # Sum distances to n-f-2 closest neighbors (excluding distance to self which is 0)
-            scores[i] = np.sum(client_distances[1:n-f-1])
+        scores = krum_scores(pairwise_squared_distances(updates), f)
 
         # Select the client with the smallest score
         selected_idx = np.argmin(scores)

@@ -151,7 +151,7 @@ def run_byzantine_experiment(aggregator_name, aggregator_args, attack_type, num_
         "filename": filename
     }
 
-def run_secure_krum_experiment(aggregator_args, attack_type, num_byzantine=3):
+def run_secure_krum_experiment(aggregator_args, attack_type, num_byzantine=2):
     """Run SecureKrum experiment with encrypted aggregation against Byzantine attacks."""
     logger.info(f"Testing SecureKrum (encrypted) against {attack_type} attacks")
     
@@ -305,8 +305,8 @@ def main():
         # Aggregator, args, attack_type
         ("trimmed_mean", {"beta": 2}, "label_shuffling"),
         ("trimmed_mean", {"beta": 2}, "sign_flipping"),
-        ("krum", {"f": 4}, "random_noise"),
-        ("multi_krum", {"f": 4, "m": 8}, "label_shuffling"),
+        ("krum", {"f": 3}, "random_noise")  # 9 sampled clients: Krum needs n >= 2f + 3,
+        ("multi_krum", {"f": 3, "m": 6}, "label_shuffling"),
         ("flame", {"noise_lambda": 0.001}, "sign_flipping"),
         ("fools_gold", {"memory_size": 5}, "random_noise"),
         ("plaintext_fedavg", {}, "label_shuffling"),  # Vulnerable baseline
@@ -314,8 +314,8 @@ def main():
     
     # Test SecureKrum (encrypted Byzantine-robust aggregator)
     secure_tests = [
-        ("secure_krum", {"f": 4}, "random_noise"),
-        ("secure_krum", {"f": 4}, "sign_flipping"),
+        ("secure_krum", {"f": 2}, "random_noise")  # 8 clients: f <= 2,
+        ("secure_krum", {"f": 2}, "sign_flipping"),
     ]
     
     # Run Byzantine robustness experiments

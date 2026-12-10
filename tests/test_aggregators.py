@@ -174,3 +174,24 @@ def test_fedprox_aggregator_configures_clients(test_data):
     CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=False,
              aggregator_name="fed_prox", aggregator_args={"mu": 0.1}, num_rounds=1).run()
     assert clients[0].proximal_mu == 0.1 and clients[1].proximal_mu == 0.5
+
+
+def test_krum_scoring_and_f_handling():
+    from cryptfed.aggregators.krum import Krum, krum_scores, resolve_krum_f
+    assert resolve_krum_f(None, 7) == 2          # automatic: largest f with n >= 2f + 3
+    assert resolve_krum_f(0, 7) == 0             # f=0 is a real choice now
+    with pytest.raises(ValueError):
+        resolve_krum_f(2, 6)                      # needs n >= 7
+    # Squared distances on a line: points 0, 1, 2, 10. With f=0 each score sums n-f-2=2 neighbours.
+    pts = np.array([0.0, 1.0, 2.0, 10.0])
+    d = (pts[:, None] - pts[None, :]) ** 2
+    np.testing.assert_allclose(krum_scores(d, 0), [1 + 4, 1 + 1, 1 + 4, 64 + 81])
+    ups = [np.array([p]) for p in pts]
+    np.testing.assert_allclose(Krum(f=0).aggregate(ups, [1] * 4), [1.0])
+
+
+def test_multi_krum_averages_the_m_best():
+    from cryptfed.aggregators.multi_krum import MultiKrum
+    ups = [np.array([p]) for p in [0.0, 1.0, 2.0, 10.0, 11.0, 0.5, 1.5]]
+    out = MultiKrum(f=2, m=3).aggregate(ups, [1] * 7)
+    assert 0.0 <= out[0] <= 2.0
