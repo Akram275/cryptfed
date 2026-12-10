@@ -10,7 +10,7 @@ This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
 
 - **Homomorphic Encryption**: Support for CKKS, BFV, and BGV schemes (single-key & threshold)
 - **Byzantine Robustness**: Multiple aggregation algorithms (Krum, FLAME, FoolsGold, etc.)
-- **Custom Aggregations**: Write a rule as a Python function; it is compiled into a shallow CKKS circuit and the encryption parameters are sized for it
+- **Custom Aggregations**: Write a rule as a Python function; it is compiled into a shallow circuit for CKKS, BFV or BGV and the encryption parameters are sized for it
 - **High Performance**: Optimized for real-world federated learning scenarios
 - **Comprehensive Benchmarking**: Built-in performance and security metrics
 - **Easy Integration**: Simple API compatible with TensorFlow/Keras models
@@ -279,11 +279,23 @@ It then evaluates with lazy relinearisation and one rotation-and-sum per vector.
 On the rule above (8 clients, 65,536 parameters) this took the circuit from
 depth 12 to 5 and the aggregation from about 31 s to 3.2 s.
 
-Custom aggregations run with `ckks` and `threshold_ckks`, or in NumPy with
-`use_fhe=False`. Polynomial approximations are only valid inside their declared
-range: a robust rule needs a bound the clients cannot exceed. Client metrics are
-sent through payload mode (`use_payload_mode=True`, `custom_metrics_fn`,
+Custom aggregations run with every scheme (`ckks`, `bfv`, `bgv` and their
+`threshold_` variants), or in NumPy with `use_fhe=False`. Polynomial
+approximations are only valid inside their declared range: a robust rule needs
+a bound the clients cannot exceed. Client metrics are sent through payload mode
+(`use_payload_mode=True`, `custom_metrics_fn`,
 `add_payload_item_config(name, ..., encrypt=True)`).
+
+Under BFV and BGV the same rule is evaluated exactly in fixed point. Inputs are
+rounded to multiples of 2^-16 (or coarser, see below), sample-count weights stay
+exact fractions, and the decryption parties divide out the scale. These schemes
+cannot rescale, so every product of encrypted values multiplies the fixed-point
+scales. The compiler sizes the plaintext modulus from a bound on the inputs
+(`@aggregation(value_bound=8.0)`, enforced at encryption), lowers the input
+precision to as coarse as 2^-8 when that is what fits, and rejects rules that
+need more (such as the trust rule above) with a pointer to CKKS. Weighted
+averages, metric-weighted averages and rules with one distance fit;
+`compile_aggregation(rule, n, size, scheme="bfv").explain()` shows the result.
 
 ## Examples
 
@@ -302,12 +314,15 @@ sent through payload mode (`use_payload_mode=True`, `custom_metrics_fn`,
 
 ### Level 4: Modularity
 - [`compiled_custom_aggregation.py`](examples/level_4_modularity/compiled_custom_aggregation.py) - Custom rule with an encrypted client metric, compiled for CKKS
+- [`custom_aggregation_function.py`](examples/level_4_modularity/custom_aggregation_function.py) - Accuracy-weighted averaging with a plaintext metric, under CKKS, BFV or BGV
+- [`fairness_spd_weighted_aggregation.py`](examples/level_4_modularity/fairness_spd_weighted_aggregation.py) - Clients weighted by an encrypted fairness metric (threshold CKKS)
+- [`inspect_compiled_aggregation.py`](examples/level_4_modularity/inspect_compiled_aggregation.py) - What the compiler does with a rule under each scheme (no training)
 
 ## Supported Algorithms
 
 ### FHE Schemes
 - **CKKS**: Approximate arithmetic for real numbers
-- **BFV/BGV**: Exact arithmetic on fixed-point encoded values (scale 2^16; values must stay within +-64 so that weighted sums cannot wrap around)
+- **BFV/BGV**: Exact arithmetic on fixed-point encoded values (scale 2^16; with the built-in FedAvg values must stay within +-64 so that weighted sums cannot wrap around, a custom aggregation sizes the plaintext modulus for its own `value_bound`)
 - **Threshold variants**: Dealer-free multiparty keys; decryption needs every key holder
 
 ### Aggregation Methods
@@ -321,7 +336,7 @@ sent through payload mode (`use_payload_mode=True`, `custom_metrics_fn`,
 | `median`, `trimmed_mean` | Plaintext | Yes | Coordinate-wise robust statistics |
 | `flame` | Plaintext | Yes (backdoors) | Clustering, clipping and noising (Nguyen et al., 2022) |
 | `fools_gold` | Plaintext | Yes (sybils) | Similarity-based reweighting (Fung et al., 2020) |
-| `custom_aggregation=` | FHE (CKKS) or plaintext | Depends on the rule | Your own rule, compiled (see Custom Aggregations) |
+| `custom_aggregation=` | FHE (any scheme) or plaintext | Depends on the rule | Your own rule, compiled (see Custom Aggregations) |
 
 "Plaintext" aggregators run with `use_fhe=False`, or with `use_fhe=True` and
 `allow_individual_decryption=True` (see the Security Model).

@@ -22,15 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FedProx has its proximal term (`proximal_mu` on clients); FedProx and FedAvgM apply server momentum to updates, across rounds.
 - Krum/Multi-Krum: `f=0` can be chosen, `n >= 2f + 3` is enforced; SecureKrum scores whole updates with the Krum rule.
 - FHE runs without test data crashed on a forbidden state transition.
-- FHE graphs: undefined variables are detected, depth depends on the scheme, the FedAvg and fairness patterns are normalised and payload variables are named `{name}_{i}`.
 - Bandwidth is measured as the serialized ciphertext size.
 - Packaging: wheels now include all subpackages; `openfhe` is declared; Python >= 3.9.
 
 ### Removed
 - `secure_trimmed_mean` (a registered stub that always raised), the unused `SecureFedAvg`, the `per_layer` chunking strategy, and `setup.py` (metadata lives in `pyproject.toml`).
+- The FHE graph API (`FHEComputationGraph`, `FHEGraphBuilder`, `CommonGraphPatterns`, `ModularAggregator`, `GraphBasedAggregator`, `CustomAggregatorBuilder`, `create_fedavg_aggregator`, `create_fairness_aggregator`) and the `aggregate_payloads` server path: custom aggregations are written with `cryptfed.compiler` instead. The graph-only examples were removed and the payload examples ported to the compiler.
 
 ### Added
-- `cryptfed.compiler`: custom aggregation rules written as Python functions (`@aggregation`), compiled into optimised CKKS graphs (scalar fusion, polynomial re-synthesis, Huffman rebalancing, cost-based choice, lazy relinearisation, merged rotations) and run with `CrypTFed(custom_aggregation=...)`; the CKKS context is sized for the compiled depth. Encrypted client metrics, `approx`/`poly`, `divide_at_decryption`.
+- `cryptfed.compiler`: custom aggregation rules written as Python functions (`@aggregation`), compiled into optimised graphs (scalar fusion, polynomial re-synthesis, Huffman rebalancing, cost-based choice, lazy relinearisation, merged rotations) and run with `CrypTFed(custom_aggregation=...)`; the context is sized for the compiled rule. Encrypted client metrics, `approx`/`poly`, `divide_at_decryption`.
+- BFV/BGV custom aggregations: exact fixed-point lowering (integer scales, exact sample-count fractions, plaintext modulus sized by interval analysis from `value_bound`, noise-aware depth, automatic input precision), single-key and threshold.
+- Integer managers: `configure_integer()`, `ring_dim_for()`, `decrypt_raw()`; every manager has `encrypt_scalar()` (a scalar in every slot), used for encrypted client metrics.
 - CKKS managers: `configure_ckks()` and `ring_dim_for_depth()`; decryption of raw ciphertexts.
 - MIT `LICENSE` file, a pytest suite (runs on Keras 3 + PyTorch when TensorFlow is unavailable), `CrypTFed.setup_session()`, and a server-side update hook for aggregators.
 
