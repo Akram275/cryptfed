@@ -136,3 +136,14 @@ def test_fedavgm_keeps_velocity_across_rounds(test_data, use_fhe):
                     fhe_scheme="ckks", aggregator_name="fedavgm", aggregator_args={"mu": 0.9}, num_rounds=2)
     orch.run()
     assert orch.server.aggregator.momentum.velocity is not None
+
+
+def test_fedprox_momentum_does_not_blow_up_a_converged_model():
+    # Old behaviour: v = 0.9 v + model, model = v, so a fixed point at w became
+    # ~10 w after a few dozen rounds.
+    from cryptfed.aggregators.fed_prox import FedProx
+    agg = FedProx(momentum=0.9)
+    w = np.full(5, 0.3)
+    for _ in range(30):
+        w = agg.aggregate([w.copy(), w.copy()], [1, 1], global_model=w)
+    np.testing.assert_allclose(w, 0.3)
