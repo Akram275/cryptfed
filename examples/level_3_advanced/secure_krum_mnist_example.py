@@ -219,7 +219,7 @@ def run_comparison_experiment():
     logger.info("- Model updates remain encrypted throughout aggregation")
     logger.info("- Only distance scores are decrypted for client selection")
     logger.info("- Byzantine robustness preserved while maintaining privacy")
-    logger.info("- Works with both CKKS and BFV encryption schemes")
+    logger.info("- Runs on CKKS, with a single key or with threshold keys")
     logger.info("- Defends against multiple attack types:")
     
     attack_descriptions = {

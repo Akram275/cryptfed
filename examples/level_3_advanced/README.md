@@ -21,7 +21,7 @@ python byzantine_robustness_comparison.py
 - Encrypted Krum aggregation preserving update privacy
 - Proper Byzantine attack simulation using built-in FederatedClient attacks
 - Tests multiple attack types: random_noise, sign_flipping, label_shuffling, gradient_ascent
-- Support for both CKKS and BFV encryption schemes
+- Runs on single-key and threshold CKKS (SecureKrum rejects BFV/BGV, whose plaintext modulus the squared distances would overflow)
 - Comparative analysis across different attack scenarios
 
 ```bash
