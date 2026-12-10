@@ -18,11 +18,17 @@ values (client models, the global model, encrypted client metrics) are
 your own constants) are ordinary Python numbers. Loops over `r.clients` are
 unrolled. The recorded computation is then optimised by the compiler.
 
-Under CKKS you can add, subtract and multiply encrypted values, multiply or
-divide them by plaintext numbers, sum the entries of a vector (sum_slots, dot,
-norm_sq, mean) and apply polynomials (poly, approx). Comparisons, branches on
-encrypted values and division by an encrypted value are impossible; the error
-messages say what to use instead.
+You can add, subtract and multiply encrypted values, multiply or divide them
+by plaintext numbers, sum the entries of a vector (sum_slots, dot, norm_sq,
+mean) and apply polynomials (poly, approx). Comparisons, branches on encrypted
+values and division by an encrypted value are impossible; the error messages
+say what to use instead.
+
+The same rule compiles for CKKS (approximate, any depth) and for BFV/BGV
+(exact fixed-point). BFV/BGV cannot rescale, so they suit rules with few
+chained products (weighted averages, metric-weighted averages, one distance);
+the compiler sizes the plaintext modulus from value_bound and says when a rule
+needs CKKS.
 """
 import functools
 import inspect
@@ -41,7 +47,7 @@ class CompilationError(ValueError):
 _COMPARE_MSG = ("Encrypted values cannot be compared or used in `if`, `while`, `min`, `max` or `abs`: "
                 "the server never sees them. Replace the decision by a smooth function, e.g. "
                 "approx(lambda t: 1 / (1 + np.exp(-k * t)), x, domain=(lo, hi)) for a soft threshold.")
-_DIVIDE_MSG = ("CKKS cannot divide by an encrypted value. Use divide_at_decryption(numerator, denominator) "
+_DIVIDE_MSG = ("FHE cannot divide by an encrypted value. Use divide_at_decryption(numerator, denominator) "
                "to divide the final model after decryption, or approx(lambda t: 1 / t, x, domain=(lo, hi)) "
                "with lo > 0 for an approximate inverse.")
 
@@ -295,8 +301,18 @@ class Aggregation:
     """A custom aggregation rule; pass it to CrypTFed(custom_aggregation=...)."""
 
     def __init__(self, fn: Callable, metrics: Optional[Dict[str, str]] = None, name: Optional[str] = None,
-                 params: Optional[dict] = None):
+                 params: Optional[dict] = None, value_bound: float = 8.0,
+                 precision_bits: Optional[int] = None):
         self.fn = fn
+        if not value_bound > 0:
+            raise ValueError("value_bound must be positive.")
+        if precision_bits is not None and not 4 <= int(precision_bits) <= 30:
+            raise ValueError("precision_bits must be between 4 and 30.")
+        #: BFV/BGV only: bound on |every encrypted input| (models and encrypted metrics)
+        self.value_bound = float(value_bound)
+        #: BFV/BGV only: inputs are quantized to multiples of 2^-precision_bits
+        #: (None: the finest of 16, 14, ..., 8 bits that fits the plaintext modulus)
+        self.precision_bits = int(precision_bits) if precision_bits is not None else None
         self.metrics = dict(metrics or {})
         for k, v in self.metrics.items():
             if v not in ('encrypted', 'plain'):
@@ -311,7 +327,8 @@ class Aggregation:
         for k in params:
             if k not in sig.parameters:
                 raise TypeError(f"{self.name}() has no parameter '{k}'.")
-        return Aggregation(self.fn, self.metrics, self.name, {**self.params, **params})
+        return Aggregation(self.fn, self.metrics, self.name, {**self.params, **params},
+                           self.value_bound, self.precision_bits)
 
     def trace(self, num_clients: int, model_size: int, weights=None, client_ids=None, metric_values=None):
         tracer = _Tracer(model_size)
@@ -340,12 +357,20 @@ class Aggregation:
         return f"<Aggregation {self.name}>"
 
 
-def aggregation(fn: Callable = None, *, metrics: Optional[Dict[str, str]] = None, name: Optional[str] = None):
+def aggregation(fn: Callable = None, *, metrics: Optional[Dict[str, str]] = None, name: Optional[str] = None,
+                value_bound: float = 8.0, precision_bits: Optional[int] = None):
     """Decorator turning `def rule(r): ...` into an Aggregation.
 
     metrics: client metrics the rule reads with c.metric(name), declared as
     'encrypted' (sent encrypted, an Encrypted scalar in the rule) or 'plain'.
+
+    BFV/BGV only (exact fixed-point arithmetic):
+    value_bound: every encrypted input (model weights, encrypted metrics) lies in
+        [-value_bound, value_bound]; encryption rejects larger values. The
+        plaintext modulus is sized from it.
+    precision_bits: inputs are rounded to multiples of 2^-precision_bits. By
+        default the compiler picks the finest of 16, 14, 12, 10, 8 that fits.
     """
     if fn is None:
-        return lambda f: Aggregation(f, metrics, name)
-    return Aggregation(fn, metrics, name)
+        return lambda f: Aggregation(f, metrics, name, value_bound=value_bound, precision_bits=precision_bits)
+    return Aggregation(fn, metrics, name, value_bound=value_bound, precision_bits=precision_bits)

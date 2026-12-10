@@ -206,3 +206,68 @@ def test_one_level_less_than_predicted_fails():
     with pytest.raises(RuntimeError):
         model, _, _ = prog.run_encrypted(m.cc, m.slot_count, _encrypt_bindings(m, b))
         m.decrypt(model)
+
+
+# ------------------------------------------------------------------ BFV / BGV
+@aggregation(value_bound=0.25)
+def damped_distance(r):
+    g = r.global_model
+    terms = [(1 - 0.5 * norm_sq(c.model - g)) * (c.model - g) for c in r.clients]
+    return g + 0.37 * sum(terms) / r.num_clients
+
+
+@aggregation(metrics={'quality': 'encrypted'}, value_bound=2.0)
+def quality_normalised(r):
+    return divide_at_decryption(sum(c.metric('quality') * c.model for c in r.clients),
+                                sum(c.metric('quality') for c in r.clients))
+
+
+def test_sample_count_weights_are_exact_fractions():
+    prog = compile_aggregation(fedavg, 4, 1000, scheme='bfv', weights=[100, 250, 37, 900])
+    assert prog.plan.max_const_error == 0.0 and prog.precision_bits == 16
+    # sum_i w_i x_i at scale 2^16 * W: 16 + log2(1287) + log2(8) + sign bits
+    assert prog.plan.scales[0] == 2 ** 16 * 1287
+    assert prog.plaintext_bits <= 34
+
+
+def test_integer_plan_is_exact_and_close_to_the_real_rule():
+    P = 500
+    prog = compile_aggregation(damped_distance, 3, P, scheme='bfv')
+    b = _bindings(3, P)
+    s = 2 ** prog.precision_bits
+    ints = {k: np.round(v * s).astype(np.int64) for k, v in b.items()}
+    out = np.array(prog.plan.eval_int(ints)[0], dtype=np.float64) / prog.plan.scales[0]
+    ref, _ = prog.run_plain(b)
+    np.testing.assert_allclose(out, ref, atol=8 * 2.0 ** -prog.precision_bits)
+    assert max(abs(int(x)) for x in prog.plan.eval_int(ints)[0]) < 2 ** (prog.plaintext_bits - 2)
+
+
+def test_rules_that_need_rescaling_are_rejected_for_integer_schemes():
+    with pytest.raises(CompilationError, match="does not fit BGV.*use CKKS"):
+        compile_aggregation(trust_fedavg, 3, 1000, scheme='bgv')
+    # Lower precision makes room: the compiler picks the finest that fits.
+    prog = compile_aggregation(quality_normalised, 3, 1000, scheme='bgv')
+    assert prog.precision_bits < 16 and prog.plaintext_bits <= 38
+
+
+@pytest.mark.parametrize("scheme,rule,metrics", [("bfv", damped_distance, False), ("bgv", quality_normalised, True),
+                                                 ("bgv", fedavg, False)])
+def test_integer_encrypted_run_is_bit_exact(scheme, rule, metrics):
+    from cryptfed.fhe import BFVManager, BGVManager
+    n, P = 3, 12000  # spans two BFV ciphertexts
+    prog = compile_aggregation(rule, n, P, scheme=scheme, weights=[3, 5, 8])
+    m = BFVManager() if scheme == 'bfv' else BGVManager()
+    m.configure_integer(prog.depth, plaintext_bits=prog.plaintext_bits, scale_bits=prog.precision_bits,
+                        value_bound=rule.value_bound, sum_keys=prog.uses_slot_sums)
+    m.generate_crypto_context_and_keys()
+    b = _bindings(n, P, metrics=metrics)
+    enc = {k: (m.encrypt_scalar(v, 'x')[0] if isinstance(v, float) else m.encrypt(m.split_vector(v), 'x'))
+           for k, v in b.items()}
+    model, div, _ = prog.run_encrypted(m.cc, m.slot_count, enc)
+    s = 2 ** prog.precision_bits
+    expected = prog.plan.eval_int({k: (int(round(v * s)) if isinstance(v, float) else np.round(v * s).astype(np.int64))
+                                   for k, v in b.items()})
+    got = np.round(m.join_chunks(m.decrypt(model), P) * s).astype(np.int64)
+    assert np.array_equal(got, np.array(expected[0], dtype=np.int64))
+    if div is not None:
+        assert round(m.decrypt_raw(div)[0] * s) == int(expected[1])
