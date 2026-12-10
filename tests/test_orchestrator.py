@@ -55,3 +55,10 @@ def test_plaintext_aggregator_under_fhe_requires_opt_in(test_data, setting, sche
     # With the opt-in it runs (it used to crash in single-key mode).
     model = CrypTFed(clients=make_clients(3), allow_individual_decryption=True, **kwargs).run()
     assert all(np.all(np.isfinite(w)) for w in model.get_weights())
+
+
+@pytest.mark.parametrize("use_fhe", [True, False])
+def test_unknown_aggregator_raises_instead_of_disabling_fhe(test_data, use_fhe):
+    with pytest.raises(ValueError, match="Unknown or unavailable aggregator"):
+        CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
+                 use_fhe=use_fhe, aggregator_name="ckks_fedavgg")

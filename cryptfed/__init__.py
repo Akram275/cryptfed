@@ -47,7 +47,7 @@ class CrypTFed:
                  test_data: Tuple[np.ndarray, np.ndarray],
                  crypto_setting: str = "single_key",
                  threshold_parties: int = 3,
-                 aggregator_name: str = "auto", aggregator_args: Dict = {},
+                 aggregator_name: str = "auto", aggregator_args: Dict = None,
                  use_fhe: bool = True, fhe_scheme: str = "ckks",
                  num_rounds: int = 3,
                  client_sampling_proportion: float = 1.0,

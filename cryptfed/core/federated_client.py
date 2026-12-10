@@ -24,7 +24,7 @@ class FederatedClient:
                  local_lr: float = 0.001,
                  verbose: int = 0,
                  chunking_strategy: str = 'flatten',
-                 byzantine: bool = False, attack_type: str = None, attack_args: Dict = {},
+                 byzantine: bool = False, attack_type: str = None, attack_args: Dict = None,
                  deterministic_seed: int = None,
                  use_payload_mode: bool = False, #Payload mode allows for more modularity
                  validation_data: Tuple = None,
@@ -54,7 +54,7 @@ class FederatedClient:
         self.encryption_service = None
         self.byzantine = byzantine
         self.attack_type = attack_type
-        self.attack_args = attack_args
+        self.attack_args = attack_args or {}
 
         # Modular payload support (optional)
         self.use_payload_mode = use_payload_mode

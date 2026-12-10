@@ -26,7 +26,7 @@ class FederatedServer:
     def __init__(self, model_fn: Callable,
                  crypto_setting: str = "single_key",
                  threshold_parties: int = 3,
-                 aggregator_name: str = "auto", aggregator_args: Dict = {},
+                 aggregator_name: str = "auto", aggregator_args: Dict = None,
                  use_fhe: bool = True, fhe_scheme: str = "ckks",
                  enable_benchmarking: bool = True,
                  benchmark_manager: 'BenchmarkManager' = None,
@@ -80,15 +80,17 @@ class FederatedServer:
             else: aggregator_name = "integer_fedavg"
 
         aggregator_class = aggregator_registry.get(aggregator_name)
-        
-        # If FHE aggregator is not available, fall back to plaintext
+
+        # Never fall back to plaintext silently: a typo in the aggregator name
+        # (or a missing OpenFHE install) used to disable encryption with only a
+        # printed warning.
         if aggregator_class is None:
-            print(f"Warning: Aggregator '{aggregator_name}' not available. Falling back to plaintext_fedavg.")
-            self.use_fhe = False
-            aggregator_name = "plaintext_fedavg"
-            aggregator_class = aggregator_registry.get(aggregator_name)
-            
-        self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **aggregator_args)
+            raise ValueError(
+                f"Unknown or unavailable aggregator '{aggregator_name}'. "
+                f"Available: {sorted(k for k, v in aggregator_registry.items() if v is not None)}."
+            )
+
+        self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **(aggregator_args or {}))
         if self.use_fhe :
             logging.getLogger(__name__).info(f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}.")
         else :
