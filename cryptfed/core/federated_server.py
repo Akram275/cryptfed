@@ -34,7 +34,8 @@ class FederatedServer:
                  benchmark_manager: 'BenchmarkManager' = None,
                  x_test: np.ndarray = None,
                  y_test: np.ndarray = None,
-                 protocol_coordinator: 'ProtocolCoordinator' = None):
+                 protocol_coordinator: 'ProtocolCoordinator' = None,
+                 custom_aggregation: Any = None):
 
         self.use_fhe = use_fhe
         self.crypto_setting = crypto_setting if self.use_fhe else "single_key"
@@ -76,23 +77,31 @@ class FederatedServer:
                 fhe_manager_init_args['threshold'] = self.threshold_parties
             self.fhe_manager = fhe_manager_class(**fhe_manager_init_args)
 
-        if aggregator_name == "auto":
-            if not self.use_fhe: aggregator_name = "plaintext_fedavg"
-            elif "ckks" in self.fhe_scheme: aggregator_name = "ckks_fedavg"
-            else: aggregator_name = "integer_fedavg"
+        if custom_aggregation is not None:
+            if aggregator_name not in ("auto", None) or aggregator_args:
+                raise ValueError("Pass either custom_aggregation or aggregator_name/aggregator_args, not both.")
+            from ..aggregators.compiled_aggregator import CompiledAggregator
+            aggregator_class = CompiledAggregator
+            aggregator_name = f"custom:{getattr(custom_aggregation, 'name', 'aggregation')}"
+            self.aggregator = CompiledAggregator(custom_aggregation, benchmark_manager=self.benchmark_manager)
+        else:
+            if aggregator_name == "auto":
+                if not self.use_fhe: aggregator_name = "plaintext_fedavg"
+                elif "ckks" in self.fhe_scheme: aggregator_name = "ckks_fedavg"
+                else: aggregator_name = "integer_fedavg"
 
-        aggregator_class = aggregator_registry.get(aggregator_name)
+            aggregator_class = aggregator_registry.get(aggregator_name)
 
-        # Never fall back to plaintext silently: a typo in the aggregator name
-        # (or a missing OpenFHE install) used to disable encryption with only a
-        # printed warning.
-        if aggregator_class is None:
-            raise ValueError(
-                f"Unknown or unavailable aggregator '{aggregator_name}'. "
-                f"Available: {sorted(k for k, v in aggregator_registry.items() if v is not None)}."
-            )
+            # Never fall back to plaintext silently: a typo in the aggregator name
+            # (or a missing OpenFHE install) used to disable encryption with only a
+            # printed warning.
+            if aggregator_class is None:
+                raise ValueError(
+                    f"Unknown or unavailable aggregator '{aggregator_name}'. "
+                    f"Available: {sorted(k for k, v in aggregator_registry.items() if v is not None)}."
+                )
 
-        self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **(aggregator_args or {}))
+            self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **(aggregator_args or {}))
         supported = getattr(self.aggregator, 'supported_schemes', None)
         if self.use_fhe and supported is not None and self.fhe_scheme not in supported:
             raise ValueError(f"Aggregator '{aggregator_name}' supports the schemes {sorted(supported)} "
@@ -107,6 +116,18 @@ class FederatedServer:
         # cannot divide homomorphically, so their weighted sum is normalised by
         # whoever decrypts it; every other path leaves the divisor at 1.
         self.global_model_divisor = 1.0
+        # Encrypted scalar a compiled aggregation divides the model by after
+        # decryption (divide_at_decryption); the orchestrator has it decrypted.
+        self.pending_divisor = None
+
+    @property
+    def model_size(self) -> int:
+        return int(sum(w.size for w in self._model_template.get_weights()))
+
+    def prepare_compiled_aggregation(self, clients_per_round: int):
+        """Compile a custom aggregation and size the CKKS context for it (before keys exist)."""
+        return self.aggregator.prepare(clients_per_round, self.model_size,
+                                       self.fhe_manager if self.use_fhe else None)
 
     def init_session(self, clients: List[FederatedClient] = []):
         # State: UNINITIALIZED -> INITIALIZING_CRYPTO or IDLE
@@ -269,6 +290,38 @@ class FederatedServer:
                 # This is just placeholder to show where metrics would be collected
                 pass
     
+    def aggregate_compiled(self, models: List[Any], weights: List[float], client_ids: List[str],
+                           metrics: List[Dict[str, Any]], global_model: Any = None):
+        """Run a compiled custom aggregation and make its result the global model."""
+        if self.state_machine:
+            if self.state_machine.current_state in (ServerState.BROADCASTING_MODEL, ServerState.IDLE):
+                self.state_machine.transition_to(ServerState.RECEIVING_UPDATES)
+            if self.state_machine.current_state == ServerState.RECEIVING_UPDATES:
+                self.state_machine.transition_to(ServerState.AGGREGATING_UPDATES)
+
+        model, divisor = self.aggregator.run_round(
+            models, weights, client_ids, metrics, global_model, self.model_size,
+            self.fhe_manager if self.use_fhe else None)
+
+        if self.use_fhe:
+            self.encrypted_global_model = model
+            self.global_model_divisor = 1.0
+            self.pending_divisor = divisor
+        else:
+            vector = model / divisor if divisor is not None else model
+            self.encrypted_global_model = self._reshape(vector)
+
+        if self.state_machine:
+            self.state_machine.transition_to(ServerState.MODEL_UPDATED)
+            self.state_machine.transition_to(ServerState.IDLE)
+
+    def _reshape(self, vector: np.ndarray) -> List[np.ndarray]:
+        out, pos = [], 0
+        for layer in self._model_template.get_weights():
+            out.append(np.asarray(vector[pos:pos + layer.size]).reshape(layer.shape))
+            pos += layer.size
+        return out
+
     def aggregate_payloads_and_update(self, client_payloads: List):
         """
         Aggregates using modular payload-aware aggregator.

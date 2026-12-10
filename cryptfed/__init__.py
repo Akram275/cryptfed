@@ -60,7 +60,14 @@ class CrypTFed:
                  client_sampling_proportion: float = 1.0,
                  enable_benchmarking: bool = True,
                  benchmark_manager: object = None,
-                 allow_individual_decryption: bool = False):
+                 allow_individual_decryption: bool = False,
+                 custom_aggregation: Any = None):
+        """
+        custom_aggregation: a rule written with @aggregation (cryptfed.compiler).
+            It is compiled into an optimised CKKS graph and the context is sized
+            for it; use it instead of aggregator_name. Requires fhe_scheme
+            'ckks' or 'threshold_ckks' (or use_fhe=False to run it in numpy).
+        """
 
         self.model_fn = model_fn
         self.num_rounds = num_rounds
@@ -80,7 +87,8 @@ class CrypTFed:
             threshold_parties=threshold_parties, aggregator_name=aggregator_name,
             aggregator_args=aggregator_args, use_fhe=use_fhe, fhe_scheme=fhe_scheme,
             enable_benchmarking=enable_benchmarking, benchmark_manager=benchmark_manager,
-            protocol_coordinator=self.protocol_coordinator
+            protocol_coordinator=self.protocol_coordinator,
+            custom_aggregation=custom_aggregation
         )
         self._check_aggregator_compatibility()
 
@@ -198,6 +206,9 @@ class CrypTFed:
                                             {"num_clients": len(self.clients), "num_rounds": self.num_rounds})
         
         logger.info("Initializing federated session...")
+        if self._is_compiled:
+            # The CKKS context must be sized for the rule before any key exists.
+            self.server.prepare_compiled_aggregation(self._clients_per_round())
         self.server.init_session(self.clients)
         public_context = self.server.get_public_context()
 
@@ -230,6 +241,70 @@ class CrypTFed:
         if self.state_machine:
             self.state_machine.transition_to(OrchestratorState.SESSION_READY, 
                                             {"crypto_setting": self.server.crypto_setting})
+
+    @property
+    def _is_compiled(self) -> bool:
+        return getattr(self.server.aggregator, 'is_compiled', False)
+
+    def _clients_per_round(self) -> int:
+        return max(1, int(len(self.clients) * self.client_sampling_proportion))
+
+    def _aggregate_compiled(self, client_payloads: List[Any], client_ids: List[str],
+                            plaintext_vector: np.ndarray, is_payload_mode: bool):
+        """Collect the round's inputs and run the compiled custom aggregation.
+
+        The encrypted global model the rule reads is the model the clients
+        started from, freshly encrypted under the public key: it is known to the
+        decryption parties (it was just broadcast), and the server's stored copy
+        has used up its levels in the previous aggregation.
+        """
+        aggregator = self.server.aggregator
+        declared = aggregator.metrics
+        models, weights, metrics = [], [], []
+        for payload, client_id in zip(client_payloads, client_ids):
+            if is_payload_mode:
+                models.append(payload.get_item("model_update").data)
+                weights.append(payload.weight)
+                values = {}
+                for name, kind in declared.items():
+                    item = payload.get_item(name)
+                    if item is None:
+                        raise ValueError(f"Client {client_id} did not send the metric '{name}' the aggregation "
+                                         f"reads (send it with FederatedClient(custom_metrics_fn=...)).")
+                    if (kind == 'encrypted') != bool(item.is_encrypted) and self.server.use_fhe:
+                        raise ValueError(f"Metric '{name}' is declared {kind} but client {client_id} sent it "
+                                         f"{'encrypted' if item.is_encrypted else 'in plaintext'} (see "
+                                         f"FederatedClient.add_payload_item_config).")
+                    values[name] = item.data
+                metrics.append(values)
+            else:
+                if declared:
+                    raise ValueError("The aggregation reads client metrics: create the clients with "
+                                     "use_payload_mode=True and a custom_metrics_fn.")
+                model, weight = payload
+                models.append(model)
+                weights.append(weight)
+                metrics.append({})
+
+        global_model = None
+        if aggregator.setup_program is not None and aggregator.setup_program.uses_global_model:
+            if self.server.use_fhe:
+                manager = self.server.fhe_manager
+                global_model = manager.encrypt(manager.split_vector(plaintext_vector), "global_model")
+            else:
+                global_model = np.asarray(plaintext_vector, dtype=np.float64)
+        if not self.server.use_fhe:
+            # Plaintext metrics may hold plaintext encrypted-declared values here.
+            metrics = [{k: float(np.ravel(v)[0]) for k, v in m.items()} for m in metrics]
+
+        self.server.aggregate_compiled(models, weights, client_ids, metrics, global_model)
+
+        if self.server.pending_divisor is not None:
+            value = float(np.ravel(self._decrypt_values([self.server.pending_divisor])[0])[0])
+            if abs(value) < 1e-12:
+                raise ZeroDivisionError("The aggregation's divide_at_decryption denominator decrypted to 0.")
+            self.server.global_model_divisor = value
+            self.server.pending_divisor = None
 
     def run(self):
         """Executes the entire federated learning simulation with a single static tqdm bar."""
@@ -309,7 +384,10 @@ class CrypTFed:
                     self.state_machine.transition_to(OrchestratorState.AGGREGATING, 
                                                     {"aggregator": self.server.aggregator.__class__.__name__})
 
-                if self.server.use_fhe:
+                if self._is_compiled:
+                    pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Compiled aggregation")
+                    self._aggregate_compiled(client_payloads, round_client_ids, plaintext_vector, is_payload_mode)
+                elif self.server.use_fhe:
                     if self.server.aggregator.requires_plaintext_updates:
                         # SCENARIO A: FHE is ON, but aggregator needs plaintext (e.g., TrimmedMean).
                         # Only reachable with allow_individual_decryption=True.
