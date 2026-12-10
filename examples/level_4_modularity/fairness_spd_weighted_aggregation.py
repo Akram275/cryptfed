@@ -4,7 +4,8 @@ Example 8: Fairness-Aware FL with ACSIncome and SPD weighting
 This example demonstrates:
 - Tabular data processing with ACSIncome (Folktables)
 - Statistical Parity Difference (SPD) calculation as a local fairness metric
-- Custom aggregation weights as a function of local fairness (SPD closer to 0 = higher weight)
+- An encrypted local fairness metric: the server never sees a client's SPD
+- A custom aggregation rule weighting clients by exp(-5 * SPD), compiled to CKKS
 - Threshold FHE (CKKS) with 10 clients
 - Integration with CrypTFed's modular payload system and custom metrics hook
 
@@ -29,8 +30,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 
 from cryptfed import CrypTFed, configure_logging
 from cryptfed.core.federated_client import FederatedClient
-from cryptfed.aggregators.modular_aggregator import CustomAggregatorBuilder
-from cryptfed.aggregators import aggregator_registry
+from cryptfed.compiler import aggregation, approx, divide_at_decryption
 
 # Configure logging
 configure_logging(logging.INFO)
@@ -68,7 +68,7 @@ def create_mlp_model(input_shape):
     return model
 
 # --- Fairness Metric: Statistical Parity Difference (SPD) ---
-def calculate_spd(model, validation_data):
+def calculate_spd(model, validation_data, **kwargs):
     """
     Calculates Statistical Parity Difference (SPD) between Male/Female groups.
     SPD = |P(Y_pred=1 | Male) - P(Y_pred=1 | Female)|
@@ -90,60 +90,25 @@ def calculate_spd(model, validation_data):
     
     spd = abs(prob_male - prob_female)
     
-    return {
-        "local_spd": float(spd),
-        "acceptance_male": float(prob_male),
-        "acceptance_female": float(prob_female)
-    }
+    # Only the SPD leaves the client, encrypted; the group acceptance rates stay local.
+    return {"local_spd": float(spd)}
 
 # --- Fairness-Aware Aggregation Function ---
-def fairness_spd_weighted_aggregation(payloads, cc=None, **kwargs):
-    """
-    Custom aggregation function that weights clients based on their SPD.
-    Weight = exp(-5 * SPD)
-    We want weights to be higher for SPD closer to 0.
-    """
-    print("\n  Fairness-Aware Aggregation (SPD-Based):")
-    
-    spds = []
-    for payload in payloads:
-        spd_item = payload.get_item("local_spd")
-        spd = spd_item.data if spd_item else 1.0 # Penalize if missing
-        spds.append(spd)
-        print(f"    {payload.client_id}: SPD={spd:.4f}")
-    
-    # Map SPD to score (exponential decay)
-    # SPD=0 -> score=1.0, SPD=0.2 -> score=0.36, SPD=0.5 -> score=0.08
-    scores = [np.exp(-5 * s) for s in spds]
-    
-    # Normalize scores to sum to 1
-    total_score = sum(scores)
-    weights = [s / total_score for s in scores]
-    
-    print(f"  Derived Weights: {[f'{w:.3f}' for w in weights]}")
-    
-    # Handle FHE aggregation across chunks
-    # We use simple weighted sum on encrypted model chunks
-    first_chunks = payloads[0].get_item("model_update").data
-    num_chunks = len(first_chunks)
-    
-    aggregated_chunks = []
-    for chunk_idx in range(num_chunks):
-        weighted_chunk = None
-        for i, payload in enumerate(payloads):
-            chunk = payload.get_item("model_update").data[chunk_idx]
-            # Convert NumPy float to standard Python float for OpenFHE compatibility
-            w = float(weights[i])
-            
-            if weighted_chunk is None:
-                weighted_chunk = chunk * w
-            else:
-                weighted_chunk = weighted_chunk + (chunk * w)
-        aggregated_chunks.append(weighted_chunk)
-    
-    return aggregated_chunks
+@aggregation(metrics={'local_spd': 'encrypted'})
+def spd_weighted(r):
+    """Weight each client by exp(-5 * SPD): fairer clients count more.
 
-# --- Main Execution ---
+    SPD is encrypted, so exp is replaced by a polynomial approximation valid on
+    [0, 1] (where an SPD lives), and the weights are normalised after
+    decryption: the decryption parties see only the sum of the weights.
+    """
+    num, den = 0, 0
+    for c in r.clients:
+        w = approx(lambda s: np.exp(-5 * s), c['local_spd'], domain=(0, 1))
+        num, den = num + w * c.model, den + w
+    return divide_at_decryption(num, den)
+
+
 def main():
     print("\n" + "="*80)
     print("FAIRNESS-AWARE FEDERATED LEARNING DEMO".center(80))
@@ -226,15 +191,6 @@ def main():
     model_fn = lambda: create_mlp_model(input_shape)
     
     # Register custom aggregator
-    print("\nConfiguring custom SPD-weighted aggregator...")
-    fair_agg_class = CustomAggregatorBuilder.from_function(
-        fairness_spd_weighted_aggregation,
-        requires_plaintext=False,
-        name="spd_weighted"
-    )
-    aggregator_registry['spd_weighted'] = fair_agg_class.__class__
-    
-    # Step 3: Initialize Clients
     print("\nInitializing clients with payload mode and fairness metrics...")
     clients = []
     for cfg in client_configs:
@@ -246,8 +202,9 @@ def main():
             local_epochs=LOCAL_EPOCHS,
             use_payload_mode=True,
             validation_data=cfg['val_data'],
-            custom_metrics_fn=calculate_spd # The hook we added earlier
+            custom_metrics_fn=calculate_spd
         )
+        client.add_payload_item_config('local_spd', 'statistic', encrypt=True)
         clients.append(client)
     
     # Step 4: Initialize CrypTFed Orchestrator
@@ -260,7 +217,7 @@ def main():
         fhe_scheme=FHE_SCHEME,
         crypto_setting=CRYPTO_SETTING,
         threshold_parties=THRESHOLD_PARTIES,
-        aggregator_name='spd_weighted',
+        custom_aggregation=spd_weighted,
         num_rounds=NUM_ROUNDS
     )
     
@@ -283,11 +240,12 @@ def main():
     # But for demo, the print logs during round show the per-client weighting
     
     print("\nWhat happened:")
-    print("  1. Clients computed true local income predictions bias (SPD) locally.")
-    print("  2. Client-side fairness metrics were attached to encrypted model weights in a modular payload.")
-    print("  3. The server, without seeing any model weights, derived aggregation influence based on these fairness scores.")
-    print("  4. More 'fair' clients had significantly more influence on the global model parameters.")
-    print("  5. Threshold cryptography ensured no single party could decrypt individual model updates.")
+    print("  1. Each client measured the gender bias (SPD) of its model on local data.")
+    print("  2. It sent the SPD encrypted, next to its encrypted model.")
+    print("  3. The server computed exp(-5 * SPD)-weighted averages homomorphically,")
+    print("     never seeing a model or an SPD.")
+    print("  4. The key holders decrypted the weighted sum and the sum of the weights only.")
+    print(cryptfed.server.aggregator.last_program.explain())
     print("="*80)
 
 if __name__ == "__main__":
