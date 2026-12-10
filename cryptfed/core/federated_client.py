@@ -28,7 +28,8 @@ class FederatedClient:
                  deterministic_seed: int = None,
                  use_payload_mode: bool = False, #Payload mode allows for more modularity
                  validation_data: Tuple = None,
-                 custom_metrics_fn: Callable = None):
+                 custom_metrics_fn: Callable = None,
+                 proximal_mu: float = 0.0):
         self.client_id = client_id
         self.deterministic_seed = deterministic_seed
 
@@ -63,6 +64,11 @@ class FederatedClient:
         self._payload_config = {}
         self._prev_global_weights = None
 
+        # FedProx proximal term (mu/2) ||w - w_global||^2; 0 disables it.
+        if proximal_mu < 0:
+            raise ValueError("proximal_mu must be non-negative.")
+        self.proximal_mu = proximal_mu
+
         # State machine (will be set by orchestrator if enabled)
         self.state_machine = None
 
@@ -72,6 +78,42 @@ class FederatedClient:
 
         if self.byzantine:
             logging.getLogger(__name__).warning(f"ATTENTION: Client {self.client_id} is a BYZANTINE client, attack: {self.attack_type}")
+
+    def apply_training_config(self, config: Dict[str, Any]):
+        """Apply training settings required by the aggregator (e.g. FedProx's mu).
+
+        Settings the client already chose explicitly are kept.
+        """
+        mu = config.get('proximal_mu')
+        if mu is not None and self.proximal_mu == 0.0:
+            self.proximal_mu = float(mu)
+
+    def _proximal_callback(self, global_model_weights: List[np.ndarray]):
+        """Keras callback applying the FedProx proximal step after every batch.
+
+        After each optimizer step the trainable weights are mapped through the
+        proximal operator of (mu/2) ||w - w_global||^2 with step size eta (the
+        local learning rate): w <- (w + eta mu w_global) / (1 + eta mu). This
+        proximal-gradient form of FedProx's local objective only uses the
+        Keras callback API, so it works with tf.keras and Keras 3 alike.
+        """
+        import importlib
+        keras_module = importlib.import_module(type(self.model).__module__.split('.')[0])
+        base = keras_module.callbacks.Callback
+
+        # Global values of the trainable variables, matched by position in
+        # model.weights (get_weights() follows the same order).
+        trainable_ids = {id(v) for v in self.model.trainable_weights}
+        targets = [(v, np.asarray(g)) for v, g in zip(self.model.weights, global_model_weights)
+                   if id(v) in trainable_ids]
+        factor = self.local_lr * self.proximal_mu
+
+        class _Proximal(base):
+            def on_train_batch_end(self, batch, logs=None):
+                for variable, global_value in targets:
+                    variable.assign((variable.numpy() + factor * global_value) / (1.0 + factor))
+
+        return _Proximal()
 
     def add_payload_item_config(self, name, type, encrypt=False):
         """Configure how a specific payload item should be handled"""
@@ -263,12 +305,14 @@ class FederatedClient:
         start_time = time.time()
         batch_size = 32
         steps_per_epoch = len(x_train_to_use) // batch_size
+        callbacks = [self._proximal_callback(global_model_weights)] if self.proximal_mu > 0 else []
         self.model.fit(x_train_to_use, y_train_to_use,
                        epochs=self.local_epochs,
                        batch_size=batch_size,
                        steps_per_epoch=steps_per_epoch,
                        shuffle=True,
-                       verbose=self.verbose)
+                       verbose=self.verbose,
+                       callbacks=callbacks)
         local_train_time = time.time() - start_time
 
         self.model.optimizer.learning_rate.assign(original_lr)

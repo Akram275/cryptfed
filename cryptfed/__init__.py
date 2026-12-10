@@ -199,6 +199,9 @@ class CrypTFed:
                 client.state_machine = self.protocol_coordinator.register_client(client.client_id)
             
             client.connect_to_server(public_context, client_fhe_manager)
+            # Aggregators that need a specific local objective (FedProx) say so here.
+            if callable(getattr(self.server.aggregator, 'client_config', None)):
+                client.apply_training_config(self.server.aggregator.client_config())
             # Ensure clients can log benchmarks even in plaintext mode by exposing the server's manager
             if self.server.benchmark_manager:
                 setattr(client, 'benchmark_manager', self.server.benchmark_manager)

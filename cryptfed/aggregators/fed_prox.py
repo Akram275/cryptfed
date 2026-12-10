@@ -8,22 +8,35 @@ import logging
 
 class FedProx(BaseAggregator):
     """
-    Server side of FedProx: weighted averaging, with optional server momentum.
+    FedProx: clients minimise their loss plus (mu/2) ||w - w_global||^2, and
+    the server averages the results, with optional server momentum.
 
     Reference: "Federated Optimization in Heterogeneous Networks" by Li et al. (2020)
+
+    The proximal term runs on the clients: the orchestrator passes mu to
+    every client through client_config() (see FederatedClient.proximal_mu).
+    Clients can also set proximal_mu themselves, which works with any
+    aggregator, including the FHE ones.
 
     Note: This is a plaintext aggregator. With momentum, it needs the round's
     global model (passed by the orchestrator) because momentum acts on the
     model updates.
     """
-    def __init__(self, momentum: float = 0.0, benchmark_manager: Any = None):
+    def __init__(self, mu: float = 0.01, momentum: float = 0.0, benchmark_manager: Any = None):
         """
         Args:
+            mu: Proximal coefficient used by the clients' local training.
             momentum: Server-side momentum coefficient (0.0 = no momentum, typical range: 0.9-0.99)
         """
         super().__init__(benchmark_manager)
+        if mu < 0:
+            raise ValueError("mu must be non-negative.")
+        self.mu = mu
         self.momentum = momentum
         self._server_momentum = ServerMomentum(momentum) if momentum > 0.0 else None
+
+    def client_config(self) -> dict:
+        return {'proximal_mu': self.mu}
 
     @property
     def velocity(self):

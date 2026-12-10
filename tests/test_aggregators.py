@@ -147,3 +147,30 @@ def test_fedprox_momentum_does_not_blow_up_a_converged_model():
     for _ in range(30):
         w = agg.aggregate([w.copy(), w.copy()], [1, 1], global_model=w)
     np.testing.assert_allclose(w, 0.3)
+
+
+def _local_distance(mu, seed=0):
+    from conftest import make_data
+    from cryptfed.core.federated_client import FederatedClient
+    import keras
+    keras.utils.set_random_seed(seed)
+    x, y = make_data(256, seed=seed)
+    client = FederatedClient("c", make_model, x, y, local_epochs=3, local_lr=0.05, proximal_mu=mu,
+                             deterministic_seed=seed)
+    keras.utils.set_random_seed(seed)
+    start = make_model().get_weights()
+    client.execute_training_round(start)
+    return np.linalg.norm(np.concatenate([(a - b).ravel() for a, b in zip(client.model.get_weights(), start)]))
+
+
+def test_proximal_term_keeps_local_model_close_to_global():
+    free, prox = _local_distance(0.0), _local_distance(10.0)
+    assert prox < 0.6 * free
+
+
+def test_fedprox_aggregator_configures_clients(test_data):
+    clients = make_clients(2)
+    clients[1].proximal_mu = 0.5  # an explicit client choice is kept
+    CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=False,
+             aggregator_name="fed_prox", aggregator_args={"mu": 0.1}, num_rounds=1).run()
+    assert clients[0].proximal_mu == 0.1 and clients[1].proximal_mu == 0.5
