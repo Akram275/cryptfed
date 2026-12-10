@@ -152,14 +152,6 @@ class FederatedServer:
         if self.state_machine:
             self.state_machine.transition_to(ServerState.MODEL_INITIALIZED)
             self.state_machine.transition_to(ServerState.IDLE)
-        
-        # Create fixed-size chunks like the clients do
-        weight_chunks = []
-        for i in range(0, len(initial_weights_flat), chunk_size):
-            chunk = initial_weights_flat[i:i+chunk_size]
-            weight_chunks.append(chunk)
-            
-        self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_init")
 
     def encrypt_and_set_model(self, plaintext_vector: np.ndarray):
         """Encrypts a plaintext vector and sets it as the global model."""
