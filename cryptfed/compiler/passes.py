@@ -1,0 +1,290 @@
+"""Optimisation passes. Each takes a graph and a tuple of roots, returns new roots.
+
+fold       scalar fusion: plaintext constants are hoisted out of products, merged,
+           and re-attached (through sums and slot sums when it helps) to the operand
+           where they cost the least depth. Exact dynamic program over the DAG.
+balance    tree-height reduction: every product chain is flattened, repeated factors
+           become binary powers built from shared squares, and the factors are
+           multiplied Huffman-style, shallowest first (depth-optimal per chain).
+polysynth  polynomial re-synthesis: a maximal subgraph that is a polynomial in a
+           single encrypted node is collapsed to its coefficients and re-emitted
+           with a chosen evaluator (Horner, Estrin, Paterson-Stockmeyer, or OpenFHE's
+           Chebyshev series when the input range is known).
+
+These are the passes that worked in the comparison of optimisers on a trust-weighted
+FedAvg rule (depth 12 -> 5); generic rewriting searches and e-graphs were slower and
+reached worse graphs, so they are not included.
+"""
+import heapq
+import math
+
+import numpy as np
+from numpy.polynomial import polynomial as npp
+
+
+def _roots(roots):
+    return roots if isinstance(roots, tuple) else (roots,)
+
+
+def leaf_scale(G, n, c):
+    if c == 1.0:
+        return n
+    if c == -1.0:
+        return G.neg(n)
+    return G.mul(G.const(c), n)
+
+
+def huffman_product(G, items, coef=1.0):
+    """Product of encrypted items times a constant, at minimum depth."""
+    items = list(items)
+    if not items:
+        return G.const(coef)
+    negative = coef < 0
+    c = abs(coef)
+    if c != 1.0:
+        j = min(range(len(items)), key=lambda i: (G.depth(items[i]), items[i]))
+        items[j] = G.mul(G.const(c), items[j])
+    heap = [(G.depth(x), x) for x in items]
+    heapq.heapify(heap)
+    while len(heap) > 1:
+        _, a = heapq.heappop(heap)
+        _, b = heapq.heappop(heap)
+        m = G.mul(a, b)
+        heapq.heappush(heap, (G.depth(m), m))
+    out = heap[0][1]
+    return G.neg(out) if negative else out
+
+
+class Powers:
+    """x^(2^j) by repeated squaring (shared), x^m as a Huffman product of its bits."""
+
+    def __init__(self, G, x):
+        self.G, self.sq = G, [x]
+
+    def square(self, j):
+        while len(self.sq) <= j:
+            self.sq.append(self.G.mul(self.sq[-1], self.sq[-1]))
+        return self.sq[j]
+
+    def bits(self, m):
+        return [self.square(j) for j in range(m.bit_length()) if (m >> j) & 1]
+
+    def pow(self, m, coef=1.0):
+        return huffman_product(self.G, self.bits(m), coef)
+
+
+def _key(G, n, chunks=8):
+    c = G.counts(n, chunks)
+    return (G.depth(n), c['ctct'], c['ptct'])
+
+
+# ------------------------------------------------------------------ fold
+def fold(G, roots):
+    memo = {}
+
+    def best(cands):
+        return min(cands, key=lambda n: _key(G, n))
+
+    def emit(n, c):
+        key = (n, c)
+        if key in memo:
+            return memo[key]
+        if not G.enc(n):
+            r = G.const(c * G.cval(n))
+            memo[key] = r
+            return r
+        op, args, attr = G.nodes[n]
+        if op == 'neg':
+            r = emit(args[0], -c)
+        elif op == 'mul' and (G.is_const(args[0]) or G.is_const(args[1])):
+            k, x = (args[0], args[1]) if G.is_const(args[0]) else (args[1], args[0])
+            r = emit(x, c * G.cval(k))
+        elif op == 'mul':
+            a, b = args
+            cands = [G.mul(emit(a, c), emit(b, 1.0))]
+            if c != 1.0:
+                cands.append(G.mul(emit(a, 1.0), emit(b, c)))
+                cands.append(leaf_scale(G, G.mul(emit(a, 1.0), emit(b, 1.0)), c))
+            r = best(cands)
+        elif op == 'add':
+            a, b = args
+            cands = [G.add(emit(a, c), emit(b, c))]
+            if c != 1.0:
+                cands.append(leaf_scale(G, G.add(emit(a, 1.0), emit(b, 1.0)), c))
+            r = best(cands)
+        elif op == 'sumslots':
+            cands = [leaf_scale(G, G.sumslots(emit(args[0], 1.0)), c)]
+            if c != 1.0:
+                cands.append(G.sumslots(emit(args[0], c)))
+            r = best(cands)
+        elif op == 'cheb':
+            # A constant factor goes into the series coefficients, for free.
+            coeffs, lo, hi = attr
+            r = G.cheb(emit(args[0], 1.0), [c * v for v in coeffs], lo, hi)
+        else:
+            r = leaf_scale(G, n, c)
+        memo[key] = r
+        return r
+
+    return tuple(emit(r, 1.0) for r in _roots(roots))
+
+
+# ------------------------------------------------------------------ balance
+def balance(G, roots):
+    memo = {}
+
+    def flatten(n, factors, coef):
+        op, args, _ = G.nodes[n]
+        if not G.enc(n):
+            return coef * G.cval(n)
+        if op == 'mul':
+            for a in args:
+                coef = flatten(a, factors, coef)
+            return coef
+        if op == 'neg':
+            return -flatten(args[0], factors, coef)
+        factors.append(go(n))
+        return coef
+
+    def go(n):
+        if n in memo:
+            return memo[n]
+        op, args, attr = G.nodes[n]
+        if op == 'mul' and G.enc(n):
+            factors, coef = [], 1.0
+            for a in args:
+                coef = flatten(a, factors, coef)
+            mult = {}
+            for f in factors:
+                mult[f] = mult.get(f, 0) + 1
+            items = []
+            for f, m in mult.items():
+                items.extend(Powers(G, f).bits(m))
+            r = huffman_product(G, items, coef)
+        elif args:
+            r = G.rebuild(op, [go(a) for a in args], attr)
+        else:
+            r = n
+        memo[n] = r
+        return r
+
+    return tuple(go(r) for r in _roots(roots))
+
+
+# ------------------------------------------------------------------ polynomials
+def poly_reps(G, roots):
+    """rep[n] = (base, coeffs): n is the polynomial `coeffs` of the encrypted node `base`."""
+    rep = {}
+    for n in G.topo(roots):
+        op, args, _ = G.nodes[n]
+        if not G.enc(n):
+            rep[n] = (None, np.array([G.cval(n)]))
+            continue
+        r = None
+        if op in ('add', 'mul', 'neg'):
+            bases = {rep[a][0] for a in args} - {None}
+            if len(bases) == 1:
+                b = bases.pop()
+                cs = [rep[a][1] for a in args]
+                if op == 'add':
+                    r = (b, npp.polyadd(*cs))
+                elif op == 'mul':
+                    r = (b, npp.polymul(*cs))
+                else:
+                    r = (b, -cs[0])
+        rep[n] = r if r is not None else (n, np.array([0.0, 1.0]))
+    return rep
+
+
+def base_domains(G, roots):
+    """Value ranges of polynomial bases, from the ranges declared with approx()/poly().
+
+    A declared range on x carries over to the base b when x is affine in b
+    (x = a1*b + a0), as for approx(f, kappa * norm_sq(delta), domain=...)."""
+    rep = poly_reps(G, roots)
+    out = {}
+    for x, (lo, hi) in G.domains.items():
+        if x not in rep:
+            continue
+        b, cs = rep[x]
+        cs = np.trim_zeros(np.asarray(cs, dtype=float), 'b')
+        if b == x:
+            out[b] = (lo, hi)
+        elif len(cs) == 2 and cs[1] != 0.0:
+            a0, a1 = (cs[0], cs[1])
+            out[b] = tuple(sorted(((lo - a0) / a1, (hi - a0) / a1)))
+    return out
+
+
+def polysynth(G, roots, method, domains=None, min_degree=3):
+    """Re-emit every maximal polynomial of degree >= min_degree with `method`.
+
+    Returns (roots, info) where info lists the re-synthesised polynomials. A
+    polynomial whose base has no known range falls back from 'cheb' to Horner
+    above degree 15 and to Paterson-Stockmeyer below.
+    """
+    rep = poly_reps(G, roots)
+    domains = domains or {}
+    memo, info = {}, []
+
+    def go(n):
+        if n in memo:
+            return memo[n]
+        op, args, attr = G.nodes[n]
+        base, coeffs = rep[n]
+        coeffs = np.trim_zeros(np.asarray(coeffs, dtype=float), 'b')
+        if base is not None and base != n and len(coeffs) - 1 >= min_degree:
+            x = go(base)
+            m = method
+            if m == 'cheb' and base not in domains:
+                m = 'horner' if len(coeffs) - 1 > 15 else 'ps'
+            info.append(dict(degree=len(coeffs) - 1, method=m))
+            r = evaluate(G, x, coeffs, m, domains.get(base))
+        elif args:
+            r = G.rebuild(op, [go(a) for a in args], attr)
+        else:
+            r = n
+        memo[n] = r
+        return r
+
+    return tuple(go(r) for r in _roots(roots)), info
+
+
+def evaluate(G, x, a, method, domain=None):
+    """Emit sum_k a[k] x^k with the given evaluator."""
+    a = [float(v) for v in a]
+    n = len(a) - 1
+    P = Powers(G, x)
+    if method == 'horner':
+        acc = G.const(a[n])
+        for k in range(n - 1, -1, -1):
+            acc = G.add(G.mul(acc, x), G.const(a[k]))
+        return acc
+    if method == 'estrin':
+        level = [G.add(G.const(a[i]), G.mul(G.const(a[i + 1]), x)) if i + 1 <= n else G.const(a[i])
+                 for i in range(0, n + 1, 2)]
+        j = 1
+        while len(level) > 1:
+            xp = P.square(j)
+            level = [G.add(level[i], G.mul(level[i + 1], xp)) if i + 1 < len(level) else level[i]
+                     for i in range(0, len(level), 2)]
+            j += 1
+        return level[0]
+    if method == 'ps':
+        k = 1 << math.ceil(math.log2(math.sqrt(n + 1)))
+
+        def rec(c):
+            d = len(c) - 1
+            if d < k:
+                return G.sum_list([G.const(c[0])] + [P.pow(j, c[j]) for j in range(1, d + 1) if c[j] != 0.0])
+            m = k
+            while 2 * m <= d:
+                m *= 2
+            giant = P.square(int(math.log2(m)))
+            return G.add(G.mul(rec(c[m:]), giant), rec(c[:m]))
+        return rec(a)
+    if method == 'cheb':
+        lo, hi = domain
+        ch = np.polynomial.Polynomial(a).convert(kind=np.polynomial.Chebyshev, domain=[lo, hi])
+        return G.cheb(x, ch.coef, lo, hi)
+    raise ValueError(f"Unknown polynomial evaluator '{method}'.")
