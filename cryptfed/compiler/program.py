@@ -159,7 +159,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                         ring_for_depth: Optional[Callable[..., int]] = None,
                         context_depth: Optional[int] = None, ring_dim: Optional[int] = None,
                         max_depth: int = 30, plaintext_bits: Optional[int] = None,
-                        precision_bits: Optional[int] = None) -> CompiledAggregation:
+                        precision_bits: Optional[int] = None,
+                        max_plaintext_bits: Optional[int] = None) -> CompiledAggregation:
     """Trace `rule` for `num_clients` clients and pick the cheapest optimised graph.
 
     scheme: 'ckks' (approximate arithmetic, polynomials, any depth) or 'bfv' /
@@ -169,6 +170,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     would choose for its depth. Inside a session pass the context's parameters
     (context_depth and ring_dim; for BFV/BGV also plaintext_bits and
     precision_bits): candidates that do not fit the context are rejected.
+    max_plaintext_bits (BFV/BGV, before a session) caps the plaintext modulus
+    below the scheme's maximum, e.g. to keep spare bits for later rounds.
 
     ring_for_depth: depth -> ring dimension for CKKS, (depth, plaintext_bits) ->
     ring dimension for BFV/BGV. The default asks OpenFHE.
@@ -184,7 +187,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         raise CompilationError("The returned model does not depend on any encrypted input.")
     if scheme != 'ckks':
         return _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for_depth,
-                                context_depth, ring_dim, plaintext_bits, precision_bits)
+                                context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits)
     ring_for_depth = ring_for_depth or default_ring_for_depth()
     traced_depth = max(G.depth(r) for r in roots)
 
@@ -247,14 +250,14 @@ def integer_cost(plan: IntegerPlan, ring_dim: int, depth: int, model_size: int) 
 
 
 def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for, context_depth,
-                     ring_dim, plaintext_bits, precision_bits):
+                     ring_dim, plaintext_bits, precision_bits, max_plaintext_bits=None):
     G = tracer.G
     for n in G.topo(roots):
         if G.op(n) == 'cheb':
             raise CompilationError("Chebyshev series need CKKS.")
     ring_for = ring_for or default_integer_ring(scheme)
     in_session = plaintext_bits is not None
-    cap = plaintext_bits if in_session else MAX_T_BITS[scheme]
+    cap = plaintext_bits if in_session else min(MAX_T_BITS[scheme], max_plaintext_bits or 99)
     bound = float(rule.value_bound)
     precisions = [precision_bits] if precision_bits else (
         [rule.precision_bits] if rule.precision_bits else list(INTEGER_PRECISIONS))

@@ -274,7 +274,10 @@ class ClientView:
                                    f"@aggregation(metrics={{'{name}': 'encrypted' or 'plain'}}).")
         if self._kinds[name] == 'encrypted':
             return Encrypted(self._t, self._t.G.var(f'client{self.index}.metric.{name}', 'scal'))
-        return float(self._values.get(name, 1.2345))
+        # Before a session the values are unknown: distinct, non-round placeholders
+        # make the weights derived from them as inexact as real ones (BFV/BGV size
+        # the plaintext modulus from them).
+        return float(self._values.get(name, 1.0 + (0.6180339887498949 * (self.index + 1)) % 1.0))
 
     __getitem__ = metric
 

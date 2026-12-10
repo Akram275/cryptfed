@@ -138,6 +138,28 @@ def test_integer_schemes_run_products_divisions_and_slot_sums(test_data, scheme,
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=tolerance)
 
 
+@aggregation(metrics={'accuracy': 'plain'})
+def accuracy_weighted(r):
+    total = sum(c['accuracy'] for c in r.clients)
+    return sum(c['accuracy'] / total * c.model for c in r.clients)
+
+
+@pytest.mark.parametrize("scheme", ["bfv", "bgv"])
+def test_plaintext_metrics_unknown_at_setup_still_fit(test_data, scheme):
+    # The context is sized before any metric exists; real values make inexact
+    # weights, which need more plaintext bits than the setup's placeholders.
+    def clients():
+        cs = make_clients(3, deterministic_seed=1, use_payload_mode=True,
+                          custom_metrics_fn=lambda m, v, previous_weights=None: {'accuracy': 0.3 + 0.7 * random.random()})
+        return cs
+
+    _, plain = _run(test_data, rounds=2, use_fhe=False, custom_aggregation=accuracy_weighted, clients=clients())
+    orchestrator, enc = _run(test_data, rounds=2, fhe_scheme=scheme, custom_aggregation=accuracy_weighted,
+                             clients=clients())
+    program = orchestrator.server.aggregator.last_program
+    np.testing.assert_allclose(_flat(enc), _flat(plain), atol=50 * 2.0 ** -program.precision_bits)
+
+
 def test_custom_aggregation_configuration_errors(test_data):
     from cryptfed.compiler import CompilationError
     trust = normalised_trust

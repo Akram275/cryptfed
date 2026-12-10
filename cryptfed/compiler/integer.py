@@ -137,8 +137,11 @@ def encode_constant(c: float, mode: str, precision_bits: int) -> Tuple[int, int,
         f = Fraction(c).limit_denominator(1 << precision_bits)
         if abs(float(f) - c) <= 1e-12 * abs(c):
             return f.numerator, f.denominator, 0.0
+    # About precision_bits significant bits, but at most precision_bits + 4
+    # fractional bits: a constant below 2^-4 gets absolute precision instead, so
+    # that small weights cannot inflate the scale of a whole sum.
     e = math.floor(math.log2(abs(c)))
-    k = max(0, min(precision_bits - e - 1, precision_bits + 8))
+    k = max(0, min(precision_bits - e - 1, precision_bits + 4))
     p = round(c * (1 << k))
     if p == 0:
         raise CompilationError(f"The constant {c:g} is below the fixed-point precision "

@@ -84,7 +84,11 @@ class IntegerEncodingMixin:
         key = (max(1, int(depth)), int(plaintext_bits))
         if key not in self._ring_cache:
             params = self._integer_params(key[0], plaintext_prime(key[1]))
-            self._ring_cache[key] = GenCryptoContext(params).GetRingDimension()
+            try:
+                self._ring_cache[key] = GenCryptoContext(params).GetRingDimension()
+            except RuntimeError as e:
+                raise ValueError(f"OpenFHE has no {self.SCHEME.upper()} parameters for depth {key[0]} and a "
+                                 f"{key[1]}-bit plaintext modulus: {str(e).split(':')[-1].strip()}") from e
         return self._ring_cache[key]
 
     def _make_context(self):

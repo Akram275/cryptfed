@@ -1,4 +1,5 @@
 """Bridge between a compiled custom aggregation (cryptfed.compiler) and the server."""
+import functools
 import logging
 import time
 from typing import Any, Dict, List, Optional
@@ -19,9 +20,10 @@ class CompiledAggregator(BaseAggregator):
     metrics), within the context, and executed.
     """
     supported_schemes = {"ckks", "threshold_ckks", "bfv", "threshold_bfv", "bgv", "threshold_bgv"}
-    #: Extra plaintext-modulus bits reserved at setup, so that rounds whose
-    #: sample counts differ from the setup's still fit (BFV/BGV).
-    PLAINTEXT_MARGIN_BITS = 2
+    #: Plaintext-modulus bits reserved at setup (BFV/BGV), so that rounds whose
+    #: sample counts and plaintext metrics differ from the setup's still fit:
+    #: the input precision is chosen to fit with this reserve when possible.
+    PLAINTEXT_MARGIN_BITS = 4
     is_compiled = True
 
     def __init__(self, rule: Any, benchmark_manager: Any = None):
@@ -53,16 +55,30 @@ class CompiledAggregator(BaseAggregator):
         weights: representative sample counts of a round's clients (BFV/BGV size
         the plaintext modulus with them).
         """
-        from ..compiler import compile_aggregation
+        from ..compiler import CompilationError, compile_aggregation
         from ..compiler.integer import MAX_T_BITS
         if fhe_manager is None:
             program = compile_aggregation(self.rule, num_clients, model_size, weights=weights)
         elif hasattr(fhe_manager, 'configure_integer'):
             scheme = fhe_manager.SCHEME
-            program = compile_aggregation(self.rule, num_clients, model_size, scheme=scheme, weights=weights,
-                                          ring_for_depth=fhe_manager.ring_dim_for)
+            compile_setup = functools.partial(compile_aggregation, self.rule, num_clients, model_size,
+                                              scheme=scheme, weights=weights,
+                                              ring_for_depth=fhe_manager.ring_dim_for)
+            try:
+                program = compile_setup(max_plaintext_bits=MAX_T_BITS[scheme] - self.PLAINTEXT_MARGIN_BITS)
+            except CompilationError:
+                program = compile_setup()
+            # Spare bits, as many as OpenFHE accepts (threshold BGV allows fewer).
             bits = min(MAX_T_BITS[scheme], program.plaintext_bits + self.PLAINTEXT_MARGIN_BITS)
-            depth = max(program.depth, program.plan.context_depth(bits, scheme))
+            while True:
+                depth = max(program.depth, program.plan.context_depth(bits, scheme))
+                try:
+                    fhe_manager.ring_dim_for(depth, bits)
+                    break
+                except ValueError:
+                    if bits <= program.plaintext_bits:
+                        raise
+                    bits -= 1
             fhe_manager.configure_integer(depth, plaintext_bits=bits, scale_bits=program.precision_bits,
                                           value_bound=self.rule.value_bound, sum_keys=program.uses_slot_sums)
         else:
