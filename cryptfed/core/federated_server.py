@@ -131,21 +131,7 @@ class FederatedServer:
 
         logging.getLogger(__name__).info("Server is encrypting the initial global model...")
         initial_weights_flat = np.concatenate([w.flatten() for w in initial_weights_list])
-        slot_count = self.fhe_manager.slot_count
-        
-        # Use the same chunking strategy as clients for consistency
-        # For threshold CKKS, use effective slot count; for others use full slot count
-        is_threshold_ckks = (hasattr(self.fhe_manager, '__class__') and 
-                            'Threshold' in self.fhe_manager.__class__.__name__ and 
-                            'CKKS' in self.fhe_manager.__class__.__name__)
-        chunk_size = slot_count // 2 if is_threshold_ckks else slot_count
-        
-        # Create fixed-size chunks like the clients do
-        weight_chunks = []
-        for i in range(0, len(initial_weights_flat), chunk_size):
-            chunk = initial_weights_flat[i:i+chunk_size]
-            weight_chunks.append(chunk)
-            
+        weight_chunks = self.fhe_manager.split_vector(initial_weights_flat)
         self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_init")
         
         # State: CRYPTO_READY -> MODEL_INITIALIZED -> IDLE
@@ -168,9 +154,7 @@ class FederatedServer:
             return
 
         logging.getLogger(__name__).info("Server is re-encrypting the new global model...")
-        slot_count = self.fhe_manager.slot_count
-        num_chunks = int(np.ceil(len(plaintext_vector) / slot_count))
-        weight_chunks = np.array_split(plaintext_vector, num_chunks)
+        weight_chunks = self.fhe_manager.split_vector(plaintext_vector)
         self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_re_encrypt")
 
     def get_encrypted_global_model(self, for_broadcast: bool = False) -> Any:

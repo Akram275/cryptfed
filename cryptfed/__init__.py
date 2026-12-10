@@ -107,51 +107,9 @@ class CrypTFed:
                 decrypted_chunk = self.server.fhe_manager.merge_decryption_shares(dec_shares)
                 decrypted_padded_chunks.append(decrypted_chunk)
 
-        # --- FIXED RECONSTRUCTION LOGIC (properly handles chunking/padding) ---
-        # The old logic just concatenated chunks and trimmed, but this doesn't handle
-        # padding within chunks correctly. We need to properly reconstruct by 
-        # respecting slot boundaries and only taking the actual data from each chunk.
-        original_layers = self.model_fn().get_weights()
-        model_vec_len = sum(w.size for w in original_layers)
-        
-        # Get slot count to understand chunking
-        slot_count = self.server.fhe_manager.slot_count
-        
-        # Handle reconstruction differently for CKKS vs BFV/BGV (including threshold versions)
-        is_ckks = hasattr(self.server.fhe_manager, '__class__') and ('CKKS' in self.server.fhe_manager.__class__.__name__)
-        is_threshold = hasattr(self.server.fhe_manager, '__class__') and ('Threshold' in self.server.fhe_manager.__class__.__name__)
-        
-        if is_ckks and not is_threshold:
-            # Regular CKKS: Use original simple concatenation (was working before)
-            plaintext_result = np.concatenate(decrypted_padded_chunks)[:model_vec_len]
-        else:
-            # BFV/BGV (single-key and threshold) AND threshold CKKS: Use fixed-size chunk reconstruction
-            if slot_count == 0 or len(decrypted_padded_chunks) == 1:
-                # Fallback to simple concatenation if no chunking info or single chunk
-                plaintext_result = np.concatenate(decrypted_padded_chunks)[:model_vec_len]
-            else:
-                # Proper reconstruction respecting chunk boundaries
-                reconstructed_values = []
-                remaining_elements = model_vec_len
-                
-                # For threshold CKKS, use effective slot count; for BFV/BGV use full slot count
-                chunk_size = slot_count // 2 if (is_ckks and is_threshold) else slot_count
-                
-                for i, chunk in enumerate(decrypted_padded_chunks):
-                    # Determine how many valid elements are in this chunk
-                    elements_in_chunk = min(chunk_size, remaining_elements)
-                    
-                    if elements_in_chunk > 0:
-                        # Take only the valid elements, ignore padding
-                        valid_elements = chunk[:elements_in_chunk]
-                        reconstructed_values.extend(valid_elements)
-                        remaining_elements -= elements_in_chunk
-                    
-                    if remaining_elements <= 0:
-                        break
-                
-                plaintext_result = np.array(reconstructed_values[:model_vec_len])
-        # ------------------------------------
+        model_vec_len = sum(w.size for w in self.model_fn().get_weights())
+        plaintext_result = self.server.fhe_manager.join_chunks(decrypted_padded_chunks, model_vec_len)
+
         # Final de-quantization for integer schemes
         if "integer" in self.server.aggregator.__class__.__name__.lower():
             if hasattr(self.server.aggregator, 'total_weight'):

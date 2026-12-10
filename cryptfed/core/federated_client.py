@@ -235,41 +235,8 @@ class FederatedClient:
             if self.state_machine:
                 self.state_machine.transition_to(ClientState.ENCRYPTING_UPDATE)
 
-            slot_count = self.encryption_service.slot_count
-            if slot_count == 0: raise ValueError("FHE Manager slot_count is not set.")
-
-            # Determine effective slot count based on scheme type
-            # CKKS can only use N/2 slots due to complex number packing
-            # BFV/BGV can use full N slots for integer data
-            if hasattr(self.encryption_service, '__class__') and ('CKKS' in self.encryption_service.__class__.__name__):
-                effective_slot_count = slot_count // 2
-            else:
-                effective_slot_count = slot_count
-
-            weight_chunks = []
-            if self.chunking_strategy == 'flatten':
-                flat_local_weights = self._flatten_weights(local_weights)
-
-                # For CKKS (non-threshold), use the original np.array_split approach as it was working
-                # For BFV/BGV and threshold schemes (including threshold CKKS), use fixed-size chunks aligned with slot boundaries
-                if hasattr(self.encryption_service, '__class__') and ('CKKS' in self.encryption_service.__class__.__name__) and ('Threshold' not in self.encryption_service.__class__.__name__):
-                    # Regular CKKS only: Use original chunking (was working before) - use effective_slot_count for proper slot utilization
-                    num_chunks = int(np.ceil(len(flat_local_weights) / effective_slot_count))
-                    weight_chunks = np.array_split(flat_local_weights, num_chunks)
-                else:
-                    # BFV/BGV (single-key and threshold) and threshold CKKS: Use fixed-size chunks aligned with slot boundaries
-                    weight_chunks = []
-                    # For threshold CKKS, use effective_slot_count; for BFV/BGV use full slot_count
-                    chunk_size = effective_slot_count if (hasattr(self.encryption_service, '__class__') and 'CKKS' in self.encryption_service.__class__.__name__) else slot_count
-                    for i in range(0, len(flat_local_weights), chunk_size):
-                        chunk = flat_local_weights[i:i+chunk_size]
-                        weight_chunks.append(chunk)
-            elif self.chunking_strategy == 'per_layer':
-                for i, layer_weights in enumerate(local_weights):
-                    flat_layer = layer_weights.flatten()
-                    if len(flat_layer) > slot_count:
-                        raise ValueError(f"Layer {i} is too large ({len(flat_layer)} params) for FHE slot count ({slot_count}).")
-                    weight_chunks.append(flat_layer)
+            flat_local_weights = self._flatten_weights(local_weights)
+            weight_chunks = self.encryption_service.split_vector(flat_local_weights)
 
             encrypted_chunks = self.encryption_service.encrypt(weight_chunks, self.client_id)
 

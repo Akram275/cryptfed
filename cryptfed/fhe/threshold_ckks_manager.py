@@ -63,17 +63,8 @@ class ThresholdCKKSManager(BaseFHEManager):
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
         final_plaintext = self.cc.MultipartyDecryptFusion(decryption_shares)
-        # For CKKS, ensure we're using the correct length (effective slot count)
-        # Use effective slot count (slot_count // 2) to match encryption behavior
-        effective_length = self.slot_count // 2
-        final_plaintext.SetLength(effective_length)
-        result = np.array(final_plaintext.GetRealPackedValue(), dtype=np.float64)
-        
-        # Debug: check for precision issues
-        if len(result) != effective_length:
-            logging.getLogger(__name__).warning(f"Expected {effective_length} values, got {len(result)}")
-        
-        return result
+        final_plaintext.SetLength(self.slot_count)
+        return np.array(final_plaintext.GetRealPackedValue(), dtype=np.float64)
 
     def decrypt(self, ciphertext_chunks: List[Any], length: int = 0) -> np.ndarray:
         raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")
