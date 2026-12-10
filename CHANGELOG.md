@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `secure_trimmed_mean` (a registered stub that always raised), the unused `SecureFedAvg`, the `per_layer` chunking strategy, and `setup.py` (metadata lives in `pyproject.toml`).
 
 ### Added
+- `cryptfed.compiler`: custom aggregation rules written as Python functions (`@aggregation`), compiled into optimised CKKS graphs (scalar fusion, polynomial re-synthesis, Huffman rebalancing, cost-based choice, lazy relinearisation, merged rotations) and run with `CrypTFed(custom_aggregation=...)`; the CKKS context is sized for the compiled depth. Encrypted client metrics, `approx`/`poly`, `divide_at_decryption`.
+- CKKS managers: `configure_ckks()` and `ring_dim_for_depth()`; decryption of raw ciphertexts.
 - MIT `LICENSE` file, a pytest suite (runs on Keras 3 + PyTorch when TensorFlow is unavailable), `CrypTFed.setup_session()`, and a server-side update hook for aggregators.
 
 ## [0.1.0] - 2025-10-28

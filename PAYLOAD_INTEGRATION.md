@@ -115,6 +115,11 @@ plaintext_model, fhe_model = cryptfed.run()
 
 ## Graph-Based Aggregation
 
+For new rules, prefer the aggregation compiler (`cryptfed.compiler`, see the
+README section "Custom Aggregations"): rules are plain Python functions, can use
+slot sums, ciphertext products and polynomial approximations, and are optimised
+and given a correctly sized CKKS context. The graph API below remains available.
+
 `GraphBasedAggregator` runs an `FHEComputationGraph` on the round's payloads.
 For the i-th payload of the round, the graph can read:
 
