@@ -62,3 +62,22 @@ def test_unknown_aggregator_raises_instead_of_disabling_fhe(test_data, use_fhe):
     with pytest.raises(ValueError, match="Unknown or unavailable aggregator"):
         CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
                  use_fhe=use_fhe, aggregator_name="ckks_fedavgg")
+
+
+def test_server_update_hook_replaces_the_aggregated_model(test_data, monkeypatch):
+    from cryptfed.aggregators import aggregator_registry
+    from cryptfed.aggregators.plaintext_fedavg import PlaintextFedAvg
+
+    class HalfStep(PlaintextFedAvg):
+        def server_update(self, aggregated, previous):
+            return previous + 0.5 * (aggregated - previous)
+
+    monkeypatch.setitem(aggregator_registry, "half_step", HalfStep)
+    clients = make_clients(2)
+    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=False,
+                    aggregator_name="half_step", num_rounds=1)
+    start = np.concatenate([w.ravel() for w in orch.server._model_template.get_weights()])
+    model = orch.run()
+    average = np.mean([np.concatenate([w.ravel() for w in c.model.get_weights()]) for c in clients], axis=0)
+    returned = np.concatenate([w.ravel() for w in model.get_weights()])
+    np.testing.assert_allclose(returned, start + 0.5 * (average - start), atol=1e-6)

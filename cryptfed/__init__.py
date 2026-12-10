@@ -109,6 +109,21 @@ class CrypTFed:
             f"allow_individual_decryption=True: every client update is decrypted before {name} runs; "
             f"FHE only protects updates in transit to the server.")
 
+    def _apply_server_update(self, previous_vector: np.ndarray):
+        """Run the aggregator's optional server-side optimizer step.
+
+        Aggregators with a `server_update(aggregated, previous)` method (server
+        momentum, for instance) need the aggregated model in the clear. It is
+        decrypted by the decryption parties, who receive the new global model
+        in the next round anyway, updated, and re-encrypted under the public
+        key; the server itself never sees it.
+        """
+        server_update = getattr(self.server.aggregator, 'server_update', None)
+        if not callable(server_update):
+            return
+        aggregated = np.concatenate([w.ravel() for w in self._decrypt_global_weights()])
+        self.server.encrypt_and_set_model(server_update(aggregated, np.asarray(previous_vector, dtype=np.float64)))
+
     def _decryption_parties(self) -> List[FederatedClient]:
         """Clients able to decrypt: a key-sharing client (single key) or all key holders (threshold)."""
         if self.server.crypto_setting == "threshold":
@@ -328,6 +343,8 @@ class CrypTFed:
                         self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector)
                     else:
                         self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
+
+                self._apply_server_update(plaintext_vector)
 
                 end = time.time()
                 pbar.update(1)
