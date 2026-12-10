@@ -108,7 +108,9 @@ class CompiledAggregation:
             f"Aggregation '{self.rule_name}' for {self.num_clients} clients, {self.model_size} parameters "
             f"({self.scheme.upper()})",
             f"  chosen pipeline : {self.pipeline}",
-            f"  depth           : {self.depth} (as written: {self.traced_depth})",
+            (f"  depth           : {self.depth} ({self.plan.depth} from ciphertext products, "
+             f"{self.depth - self.plan.depth} for noise)" if self.plan is not None else
+             f"  depth           : {self.depth} (as written: {self.traced_depth})"),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
             + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else ''),
@@ -125,7 +127,10 @@ class CompiledAggregation:
             lines.append("  output          : model / encrypted scalar, divided after decryption")
         lines += [f"  note            : {n}" for n in self.notes]
         lines.append("  candidates (depth, ring, cost):")
-        for cand in sorted(self.candidates, key=lambda x: (not x['feasible'], x['cost'])):
+        ranked = sorted(self.candidates, key=lambda x: (not x['feasible'], x['cost']))
+        if len(ranked) > 10:
+            lines.append(f"    ({len(ranked)} tried, the 10 best shown)")
+        for cand in ranked[:10]:
             flag = '' if cand['feasible'] else '  [' + cand.get('reason', 'exceeds the context depth') + ']'
             if cand.get('unsafe'):
                 flag = '  [skipped: power basis above degree %d]' % MAX_POWER_BASIS_DEGREE
