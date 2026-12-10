@@ -52,7 +52,8 @@ class CrypTFed:
                  num_rounds: int = 3,
                  client_sampling_proportion: float = 1.0,
                  enable_benchmarking: bool = True,
-                 benchmark_manager: object = None):
+                 benchmark_manager: object = None,
+                 allow_individual_decryption: bool = False):
 
         self.model_fn = model_fn
         self.num_rounds = num_rounds
@@ -65,6 +66,8 @@ class CrypTFed:
         self.state_machine = self.protocol_coordinator.register_orchestrator()
         logging.getLogger(__name__).info("Protocol state machine initialized")
 
+        self.allow_individual_decryption = allow_individual_decryption
+
         self.server = FederatedServer(
             model_fn=model_fn, crypto_setting=crypto_setting,
             threshold_parties=threshold_parties, aggregator_name=aggregator_name,
@@ -72,6 +75,7 @@ class CrypTFed:
             enable_benchmarking=enable_benchmarking, benchmark_manager=benchmark_manager,
             protocol_coordinator=self.protocol_coordinator
         )
+        self._check_aggregator_compatibility()
 
     def _reshape_vector_to_model(self, flat_vector: np.ndarray) -> List[np.ndarray]:
         """Helper to reshape a flat vector into the model's layer structure."""
@@ -83,6 +87,27 @@ class CrypTFed:
             reshaped_weights.append(flat_vector[current_pos : current_pos + size].reshape(shape))
             current_pos += size
         return reshaped_weights
+
+    def _check_aggregator_compatibility(self):
+        """Refuse to silently decrypt individual updates.
+
+        An aggregator that needs plaintext updates (Krum, median, FLAME, ...)
+        can only run under FHE if every client update is decrypted on its own,
+        which removes the protection FHE is used for. This needs an explicit
+        opt-in.
+        """
+        if not (self.server.use_fhe and self.server.aggregator.requires_plaintext_updates):
+            return
+        name = type(self.server.aggregator).__name__
+        if not self.allow_individual_decryption:
+            raise ValueError(
+                f"Aggregator {name} needs plaintext updates, so with use_fhe=True every client "
+                f"update would be decrypted individually. Use an FHE aggregator, set use_fhe=False, "
+                f"or pass allow_individual_decryption=True to accept that the decryptors see each update."
+            )
+        logging.getLogger(__name__).warning(
+            f"allow_individual_decryption=True: every client update is decrypted before {name} runs; "
+            f"FHE only protects updates in transit to the server.")
 
     def _decryption_parties(self) -> List[FederatedClient]:
         """Clients able to decrypt: a key-sharing client (single key) or all key holders (threshold)."""
@@ -249,7 +274,8 @@ class CrypTFed:
 
                 if self.server.use_fhe:
                     if self.server.aggregator.requires_plaintext_updates:
-                        # SCENARIO A: FHE is ON, but aggregator needs plaintext (e.g., TrimmedMean)
+                        # SCENARIO A: FHE is ON, but aggregator needs plaintext (e.g., TrimmedMean).
+                        # Only reachable with allow_individual_decryption=True.
                         pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Decrypting for Aggregation")
                         
                         plaintext_updates = []

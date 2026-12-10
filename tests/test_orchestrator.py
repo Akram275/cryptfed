@@ -43,3 +43,15 @@ def test_single_key_server_holds_no_secret_key(test_data, scheme):
     # Clients share the key and can decrypt.
     assert all(c.encryption_service.has_secret_key for c in clients)
     clients[1].decrypt_model_chunks(orchestrator.server.get_encrypted_global_model())
+
+
+@pytest.mark.fhe
+@pytest.mark.parametrize("setting,scheme", [("single_key", "ckks"), ("threshold", "threshold_bfv")])
+def test_plaintext_aggregator_under_fhe_requires_opt_in(test_data, setting, scheme):
+    kwargs = dict(model_fn=make_model, test_data=test_data, use_fhe=True, fhe_scheme=scheme,
+                  crypto_setting=setting, threshold_parties=2, aggregator_name="median", num_rounds=1)
+    with pytest.raises(ValueError, match="allow_individual_decryption"):
+        CrypTFed(clients=make_clients(3), **kwargs)
+    # With the opt-in it runs (it used to crash in single-key mode).
+    model = CrypTFed(clients=make_clients(3), allow_individual_decryption=True, **kwargs).run()
+    assert all(np.all(np.isfinite(w)) for w in model.get_weights())

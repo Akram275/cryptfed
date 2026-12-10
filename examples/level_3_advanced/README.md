@@ -153,13 +153,16 @@ orchestrator = CrypTFed(
 
 ### Hybrid Approach (Decrypt → Robust Aggregate → Re-encrypt)
 ```python
-# Both privacy and robustness (slower)
+# Robust aggregation on decrypted updates: NOT private towards the decryptors
 orchestrator = CrypTFed(
     use_fhe=True,
-    aggregator_name="trimmed_mean",  # Requires plaintext
-    # CrypTFed automatically handles decrypt/re-encrypt
+    aggregator_name="trimmed_mean",      # Requires plaintext
+    allow_individual_decryption=True,    # Explicit opt-in, otherwise a ValueError is raised
 )
 ```
+Every client update is decrypted on its own before the robust aggregator runs,
+so the decrypting key holders see each individual update. FHE then only
+protects updates in transit to the server.
 
 ## Advanced Benchmark Analysis
 
