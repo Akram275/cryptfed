@@ -32,3 +32,49 @@ def test_plaintext_aggregators_receive_client_ids_and_global_model(test_data, mo
     assert len(ids) == 2 and set(ids) <= {c.client_id for c in clients}
     initial = np.concatenate([w.ravel() for w in orch.server._model_template.get_weights()])
     assert global_model.shape == initial.shape
+
+
+def _deltas(rng, n_honest, n_sybil, dim=50, sign_flippers=0):
+    direction = rng.normal(size=dim)
+    honest = [direction + rng.normal(scale=2.0, size=dim) for _ in range(n_honest)]
+    sybil_dir = rng.normal(size=dim)
+    sybils = [sybil_dir + rng.normal(scale=0.01, size=dim) for _ in range(n_sybil)]
+    flippers = [-direction * 5 for _ in range(sign_flippers)]
+    return honest + sybils + flippers
+
+
+def test_foolsgold_suppresses_sybils_and_keeps_honest_clients():
+    from cryptfed.aggregators.fools_gold import FoolsGold
+    rng = np.random.default_rng(0)
+    agg = FoolsGold()
+    global_model = rng.normal(size=50)
+    ids = [f"h{i}" for i in range(5)] + [f"s{i}" for i in range(3)]
+    for _ in range(3):
+        deltas = _deltas(rng, 5, 3)
+        order = rng.permutation(len(ids))  # sampling order changes every round
+        agg.aggregate([global_model + deltas[k] for k in order], [1.0] * len(ids),
+                      client_ids=[ids[k] for k in order], global_model=global_model)
+    weights = dict(zip(agg.last_client_ids, agg.last_weights))
+    assert all(weights[f"s{i}"] < 0.05 for i in range(3))
+    assert all(weights[f"h{i}"] > 0.5 for i in range(5))
+
+
+def test_foolsgold_does_not_reward_a_sign_flipper():
+    # The previous implementation penalised every client similar to the others,
+    # so honest clients dropped to the 0.1 floor while a sign-flipping attacker
+    # (negative similarity) kept a weight of 1.0.
+    from cryptfed.aggregators.fools_gold import FoolsGold
+    rng = np.random.default_rng(1)
+    agg = FoolsGold()
+    global_model = np.zeros(50)
+    deltas = _deltas(rng, 5, 0, sign_flippers=1)
+    ids = [f"c{i}" for i in range(6)]
+    agg.aggregate([global_model + d for d in deltas], [1.0] * 6, client_ids=ids, global_model=global_model)
+    weights = dict(zip(agg.last_client_ids, agg.last_weights))
+    assert weights["c5"] <= min(weights[f"c{i}"] for i in range(5)) + 1e-9
+
+
+def test_foolsgold_requires_ids_and_global_model():
+    from cryptfed.aggregators.fools_gold import FoolsGold
+    with pytest.raises(ValueError):
+        FoolsGold().aggregate([np.ones(3), np.zeros(3)], [1, 1])
