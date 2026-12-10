@@ -124,6 +124,16 @@ class CrypTFed:
         aggregated = np.concatenate([w.ravel() for w in self._decrypt_global_weights()])
         self.server.encrypt_and_set_model(server_update(aggregated, np.asarray(previous_vector, dtype=np.float64)))
 
+    def _decrypt_values(self, ciphertexts: List[Any]) -> List[np.ndarray]:
+        """Decryption service for interactive aggregators: the decryption parties
+        decrypt individual ciphertexts (e.g. SecureKrum's pairwise distances)."""
+        parties = self._decryption_parties()
+        if self.server.crypto_setting == "threshold":
+            channel, manager = self.server.threshold_channel, self.server.fhe_manager
+            return [manager.merge_decryption_shares(channel.collect_decryption_shares(parties, ct))
+                    for ct in ciphertexts]
+        return [parties[0].encryption_service.decrypt_raw(ct) for ct in ciphertexts]
+
     def _decryption_parties(self) -> List[FederatedClient]:
         """Clients able to decrypt: a key-sharing client (single key) or all key holders (threshold)."""
         if self.server.crypto_setting == "threshold":
@@ -330,9 +340,11 @@ class CrypTFed:
                                 for p in client_payloads:
                                     model_data = p.get_item("model_update").data
                                     legacy_payloads.append((model_data, p.weight))
-                                self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector)
+                                self.server.aggregate_and_update(legacy_payloads, round_client_ids, plaintext_vector,
+                                                                 decrypt_fn=self._decrypt_values)
                             else:
-                                self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector)
+                                self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector,
+                                                                 decrypt_fn=self._decrypt_values)
                 else:
                     # SCENARIO C: FHE is OFF, aggregation is on plaintext updates
                     if is_payload_mode and hasattr(self.server.aggregator, 'aggregate_payloads'):

@@ -58,3 +58,10 @@ class CKKSManager(BaseFHEManager):
             decrypted_chunk = chunk.decrypt(self._secret_key, unpack_type="original")
             decrypted_chunks.append(decrypted_chunk)
         return decrypted_chunks
+
+    def decrypt_raw(self, ciphertext: Any) -> np.ndarray:
+        """Decrypt a raw OpenFHE ciphertext (e.g. a homomorphically computed scalar)."""
+        self._require_secret_key()
+        plaintext = self.cc.Decrypt(self._secret_key, ciphertext)
+        plaintext.SetLength(self.slot_count)
+        return np.array(plaintext.GetRealPackedValue(), dtype=np.float64)

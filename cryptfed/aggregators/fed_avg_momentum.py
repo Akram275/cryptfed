@@ -15,6 +15,8 @@ class FedAvgMomentum(SecureCkksFedAvg):
     ciphertexts constant across rounds. Previously the momentum vector was
     never passed in, so this aggregator was plain FedAvg.
     """
+    supported_schemes = {"ckks", "threshold_ckks"}
+
     def __init__(self, mu: float = 0.9, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
         self.mu = mu

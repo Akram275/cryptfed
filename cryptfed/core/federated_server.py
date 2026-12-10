@@ -91,6 +91,10 @@ class FederatedServer:
             )
 
         self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **(aggregator_args or {}))
+        supported = getattr(self.aggregator, 'supported_schemes', None)
+        if self.use_fhe and supported is not None and self.fhe_scheme not in supported:
+            raise ValueError(f"Aggregator '{aggregator_name}' supports the schemes {sorted(supported)} "
+                             f"under FHE, not '{self.fhe_scheme}'.")
         if self.use_fhe :
             logging.getLogger(__name__).info(f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}.")
         else :
@@ -187,12 +191,14 @@ class FederatedServer:
         return self.encrypted_global_model
 
     def aggregate_and_update(self, client_payloads: List[tuple], client_ids: List[str] = None,
-                             global_model: np.ndarray = None):
+                             global_model: np.ndarray = None, decrypt_fn: Callable = None):
         """Securely aggregates client models and updates the internal encrypted global model state.
 
         Plaintext aggregators also receive the ids of the sending clients and
         the flat global model the clients started from, which stateful or
         update-based defences (FoolsGold, FLAME, server momentum) need.
+        Interactive encrypted aggregators (SecureKrum) get decrypt_fn, a
+        decryption service run by the clients' decryption parties.
         """
         if not client_payloads: return
         
@@ -221,6 +227,10 @@ class FederatedServer:
                 new_weights.append(aggregated_vector[current_pos : current_pos + size].reshape(shape))
                 current_pos += size
             new_encrypted_model = new_weights
+        elif getattr(self.aggregator, 'aggregates_whole_updates', False):
+            new_encrypted_model = self.aggregator.aggregate_updates(
+                list(updates), list(weights), cc=self.fhe_manager.cc,
+                slot_count=self.fhe_manager.slot_count, decrypt_fn=decrypt_fn)
         else:
             num_chunks = len(updates[0])
             aggregated_chunks = []
@@ -232,9 +242,6 @@ class FederatedServer:
                     agg_kwargs['cc'] = self.fhe_manager.cc
                     agg_kwargs['vec_len'] = self.fhe_manager.slot_count
                     agg_kwargs['max_total_weight'] = self.fhe_manager.MAX_TOTAL_WEIGHT
-                elif "securekrum" in self.aggregator.__class__.__name__.lower():
-                    agg_kwargs['cc'] = self.fhe_manager.cc
-                    agg_kwargs['fhe_manager'] = self.fhe_manager
                 aggregated_chunk = self.aggregator.aggregate(chunks_for_this_index, list(weights), **agg_kwargs)
                 aggregated_chunks.append(aggregated_chunk)
             new_encrypted_model = aggregated_chunks
