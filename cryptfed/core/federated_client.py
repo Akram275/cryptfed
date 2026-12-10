@@ -68,6 +68,7 @@ class FederatedClient:
 
         # State for Threshold Cryptography
         self.secret_key_share = None
+        self.public_key_share = None
 
         if self.byzantine:
             logging.getLogger(__name__).warning(f"ATTENTION: Client {self.client_id} is a BYZANTINE client, attack: {self.attack_type}")
@@ -139,20 +140,65 @@ class FederatedClient:
         self.encryption_service = fhe_manager
         return fhe_manager.public_view()
 
-    # --- Methods for Threshold FHE Protocol ---
+    # --- Methods for the threshold (multiparty) FHE protocol ---
+    # Each key holder keeps its secret share and only ever outputs public
+    # material: public-key shares, evaluation-key shares and partial
+    # decryptions. The ThresholdChannel combines them; see OpenFHE's
+    # threshold-fhe examples for the underlying protocol.
+
+    def _require_share(self):
+        if self.secret_key_share is None:
+            raise RuntimeError(f"Client {self.client_id} does not hold a secret key share.")
+
+    def generate_public_key_share(self, cc: Any, previous_public_key: Any = None) -> Any:
+        """Draw a secret share and return the public key extended with it.
+
+        The first party starts the chain (previous_public_key=None); each next
+        party extends the previous party's public key. The last output is the
+        joint public key.
+        """
+        logging.getLogger(__name__).info(f"Client {self.client_id} generating its key share...")
+        keys = cc.KeyGen() if previous_public_key is None else cc.MultipartyKeyGen(previous_public_key)
+        self.secret_key_share = keys.secretKey
+        self.public_key_share = keys.publicKey
+        return keys.publicKey
+
+    def generate_relinearization_key_share(self, cc: Any, accumulated_key: Any = None) -> Any:
+        """Round 1 of the joint relinearization key: a key-switching share for s_i^2."""
+        self._require_share()
+        if accumulated_key is None:
+            return cc.KeySwitchGen(self.secret_key_share, self.secret_key_share)
+        return cc.MultiKeySwitchGen(self.secret_key_share, self.secret_key_share, accumulated_key)
+
+    def multiply_relinearization_key(self, cc: Any, joint_switch_key: Any, joint_key_tag: str) -> Any:
+        """Round 2 of the joint relinearization key: multiply the joint key by s_i."""
+        self._require_share()
+        return cc.MultiMultEvalKey(self.secret_key_share, joint_switch_key, joint_key_tag)
+
+    def generate_sum_key_share(self, cc: Any, accumulated_keys: Any = None) -> Any:
+        """Share of the joint rotation keys used by EvalSum."""
+        self._require_share()
+        if accumulated_keys is None:
+            cc.EvalSumKeyGen(self.secret_key_share)
+            return cc.GetEvalSumKeyMap(self.secret_key_share.GetKeyTag())
+        return cc.MultiEvalSumKeyGen(self.secret_key_share, accumulated_keys, self.public_key_share.GetKeyTag())
+
     def generate_secret_key_share(self, cc: Any) -> Any:
-        """Generates a key pair share and returns the SECRET part for setup."""
-        logging.getLogger(__name__).info(f"Client {self.client_id} generating secret key share...")
+        """Deprecated trusted-dealer setup: returns the secret share itself."""
         keys = cc.KeyGen()
         self.secret_key_share = keys.secretKey
         return self.secret_key_share
 
-    def get_decryption_share(self, cc: Any, ciphertext: Any) -> Any:
-        """Performs partial decryption on a ciphertext using its secret key share."""
-        if not self.secret_key_share:
-            raise RuntimeError("Client does not have a secret key share for decryption.")
+    def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False) -> Any:
+        """Partial decryption of one ciphertext with this client's secret share.
 
+        Exactly one party per ciphertext produces the lead share; the others
+        produce main shares.
+        """
+        self._require_share()
         raw_ciphertext = ciphertext.data if isinstance(ciphertext, onp.FHETensor) else ciphertext
+        if lead:
+            return cc.MultipartyDecryptLead([raw_ciphertext], self.secret_key_share)[0]
         return cc.MultipartyDecryptMain([raw_ciphertext], self.secret_key_share)[0]
 
     # --- UPDATED METHOD FOR SINGLE-KEY DECRYPTION ---
