@@ -85,19 +85,14 @@ source venv/bin/activate
 pip install -e .
 ```
 
-**Important**: The virtual environment activation automatically sets up:
-- `PYTHONPATH` for package imports
-- `LD_LIBRARY_PATH` for OpenFHE shared libraries
-- Full FHE functionality
+`pip install -e .` makes `cryptfed` importable from the virtual environment, and
+the `openfhe` wheels from PyPI locate their own shared libraries.
 
 ### Alternative: Manual Environment Setup
-If you need to set up the environment manually:
+Without an editable install, or with an OpenFHE built from source whose
+libraries are not on the loader path:
 ```bash
-# Set Python path for imports
-export PYTHONPATH="/path/to/cryptfed:$PYTHONPATH"
-
-# Set library path for OpenFHE (adjust Python version as needed)
-export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/path/to/cryptfed/venv/lib/python3.10/site-packages/openfhe/lib"
+source set_pythonpath.sh   # adds the repo to PYTHONPATH and openfhe/lib to LD_LIBRARY_PATH
 ```
 
 ### Verifying Installation
@@ -128,14 +123,23 @@ Common issues and solutions:
 **Solution**: Ensure `PYTHONPATH` includes the CrypTFed root directory.
 
 **Issue**: FHE aggregators not available
-**Solution**: Run `source venv/bin/activate` to properly set up the environment.
+**Solution**: Check that `python -c "import openfhe, openfhe_numpy"` works in the active environment; if the shared libraries are not found, `source set_pythonpath.sh`.
+
+### Running the Tests
+```bash
+pip install pytest
+python -m pytest tests
+```
+The suite runs end-to-end sessions for every scheme. Without TensorFlow (for
+example on CPUs without AVX) it runs on Keras 3 with the PyTorch backend:
+`pip install keras torch`.
 
 ## Quick Start
 
 ### Setup Environment
 ```bash
 cd /path/to/cryptfed
-source venv/bin/activate  # Sets up PYTHONPATH and LD_LIBRARY_PATH automatically
+source venv/bin/activate  # the environment where you ran `pip install -e .`
 ```
 
 ### Basic Federated Learning with FHE

@@ -1,26 +1,33 @@
 #!/bin/bash
-# Set PYTHONPATH to include the CrypTFed project root
-# Get the directory where this script is located
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PYTHONPATH="$SCRIPT_DIR:$PYTHONPATH"
+# Usage: source set_pythonpath.sh
+#
+# Only needed when CrypTFed is NOT installed with `pip install -e .`, or when
+# OpenFHE was built from source and its shared libraries are not on the
+# loader path. The `openfhe` wheels from PyPI find their libraries on their own.
 
-# Set LD_LIBRARY_PATH to include OpenFHE libraries (generic path)
-if [ -d "$SCRIPT_DIR/venv/lib/python*/site-packages/openfhe/lib" ]; then
-    export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$SCRIPT_DIR/venv/lib/python*/site-packages/openfhe/lib"
-elif command -v python3 >/dev/null 2>&1; then
-    # Fallback: try to find OpenFHE in the current Python environment
-    PYTHON_SITE_PACKAGES=$(python3 -c "import site; print(site.getsitepackages()[0])" 2>/dev/null)
-    if [ -d "$PYTHON_SITE_PACKAGES/openfhe/lib" ]; then
-        export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$PYTHON_SITE_PACKAGES/openfhe/lib"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+# Look for OpenFHE's lib directory, first in ./venv, then in the active Python.
+# (The previous test put the glob inside quotes, so it never matched.)
+OPENFHE_LIB=""
+for candidate in "$SCRIPT_DIR"/venv/lib/python*/site-packages/openfhe/lib; do
+    if [ -d "$candidate" ]; then
+        OPENFHE_LIB="$candidate"
+        break
+    fi
+done
+if [ -z "$OPENFHE_LIB" ] && command -v python3 >/dev/null 2>&1; then
+    candidate="$(python3 -c 'import os, openfhe; print(os.path.join(os.path.dirname(openfhe.__file__), "lib"))' 2>/dev/null)"
+    if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+        OPENFHE_LIB="$candidate"
     fi
 fi
 
-# Now you can run any script without sys.path.append and with full FHE support
 echo "PYTHONPATH set for CrypTFed: $SCRIPT_DIR"
-echo "LD_LIBRARY_PATH configured for OpenFHE libraries"
-echo "Full FHE functionality enabled!"
-echo ""
-echo "You can now run scripts directly:"
-echo "python examples/level_1_basic/basic_mnist.py"
-echo "python examples/level_2_intermediate/threshold_fhe_mnist.py"
-echo "python examples/level_3_advanced/byzantine_robustness_comparison.py"
+if [ -n "$OPENFHE_LIB" ]; then
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$OPENFHE_LIB"
+    echo "LD_LIBRARY_PATH extended with $OPENFHE_LIB"
+else
+    echo "No openfhe/lib directory found; LD_LIBRARY_PATH unchanged."
+fi

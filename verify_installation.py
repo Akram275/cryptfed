@@ -36,7 +36,7 @@ def verify_installation():
         else:
             print("✗ FHE functionality: NOT AVAILABLE")
             print("  Solution: Ensure LD_LIBRARY_PATH includes OpenFHE libraries")
-            print("  Try: source venv/bin/activate")
+            print("  Try: source set_pythonpath.sh")
             return False
             
     except Exception as e:
