@@ -207,8 +207,11 @@ class CrypTFed:
         
         logger.info("Initializing federated session...")
         if self._is_compiled:
-            # The CKKS context must be sized for the rule before any key exists.
-            self.server.prepare_compiled_aggregation(self._clients_per_round())
+            # The FHE context must be sized for the rule before any key exists.
+            # Representative sample counts: the largest clients of a round.
+            k = self._clients_per_round()
+            weights = sorted((float(c.weight) for c in self.clients), reverse=True)[:k]
+            self.server.prepare_compiled_aggregation(k, weights)
         self.server.init_session(self.clients)
         public_context = self.server.get_public_context()
 
@@ -303,7 +306,7 @@ class CrypTFed:
             value = float(np.ravel(self._decrypt_values([self.server.pending_divisor])[0])[0])
             if abs(value) < 1e-12:
                 raise ZeroDivisionError("The aggregation's divide_at_decryption denominator decrypted to 0.")
-            self.server.global_model_divisor = value
+            self.server.global_model_divisor = value * self.server.pending_divisor_factor
             self.server.pending_divisor = None
 
     def run(self):

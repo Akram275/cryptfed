@@ -9,14 +9,19 @@ from .base_aggregator import BaseAggregator
 
 
 class CompiledAggregator(BaseAggregator):
-    """Runs an @aggregation rule, homomorphically under CKKS or with numpy in plaintext mode.
+    """Runs an @aggregation rule homomorphically (CKKS, BFV or BGV, single-key or
+    threshold) or with numpy in plaintext mode.
 
     Before the session, prepare() compiles the rule for the expected number of
-    clients per round and sizes the CKKS context for the depth it needs. Every
-    round the rule is compiled again with that round's plaintext values (sample
-    counts, plaintext metrics), within the context's depth, and executed.
+    clients per round and sizes the context for it (CKKS: depth; BFV/BGV: depth,
+    plaintext modulus, input precision and value bound). Every round the rule is
+    compiled again with that round's plaintext values (sample counts, plaintext
+    metrics), within the context, and executed.
     """
-    supported_schemes = {"ckks", "threshold_ckks"}
+    supported_schemes = {"ckks", "threshold_ckks", "bfv", "threshold_bfv", "bgv", "threshold_bgv"}
+    #: Extra plaintext-modulus bits reserved at setup, so that rounds whose
+    #: sample counts differ from the setup's still fit (BFV/BGV).
+    PLAINTEXT_MARGIN_BITS = 2
     is_compiled = True
 
     def __init__(self, rule: Any, benchmark_manager: Any = None):
@@ -42,16 +47,29 @@ class CompiledAggregator(BaseAggregator):
         raise TypeError("A compiled aggregation runs through CrypTFed's compiled path, not aggregate().")
 
     # ------------------------------------------------------------ setup
-    def prepare(self, num_clients: int, model_size: int, fhe_manager: Any = None):
-        """Compile for the session and, under FHE, size the CKKS context for it."""
+    def prepare(self, num_clients: int, model_size: int, fhe_manager: Any = None, weights=None):
+        """Compile for the session and, under FHE, size the context for it.
+
+        weights: representative sample counts of a round's clients (BFV/BGV size
+        the plaintext modulus with them).
+        """
         from ..compiler import compile_aggregation
-        if fhe_manager is not None:
+        from ..compiler.integer import MAX_T_BITS
+        if fhe_manager is None:
+            program = compile_aggregation(self.rule, num_clients, model_size, weights=weights)
+        elif hasattr(fhe_manager, 'configure_integer'):
+            scheme = fhe_manager.SCHEME
+            program = compile_aggregation(self.rule, num_clients, model_size, scheme=scheme, weights=weights,
+                                          ring_for_depth=fhe_manager.ring_dim_for)
+            bits = min(MAX_T_BITS[scheme], program.plaintext_bits + self.PLAINTEXT_MARGIN_BITS)
+            depth = max(program.depth, program.plan.context_depth(bits, scheme))
+            fhe_manager.configure_integer(depth, plaintext_bits=bits, scale_bits=program.precision_bits,
+                                          value_bound=self.rule.value_bound, sum_keys=program.uses_slot_sums)
+        else:
             fhe_manager.configure_ckks(mult_depth=1, ring_dim=None)
             program = compile_aggregation(self.rule, num_clients, model_size,
                                           ring_for_depth=fhe_manager.ring_dim_for_depth)
             fhe_manager.configure_ckks(mult_depth=max(1, program.depth), ring_dim=None)
-        else:
-            program = compile_aggregation(self.rule, num_clients, model_size)
         self.setup_program = program
         logging.getLogger(__name__).info("Compiled custom aggregation:\n" + program.explain())
         return program
@@ -68,12 +86,19 @@ class CompiledAggregator(BaseAggregator):
             or None if the rule does not read it.
         Returns (model, divisor): ciphertext chunks and an encrypted scalar under
         FHE, a vector and a float in plaintext mode; divisor is None if the rule
-        does not use divide_at_decryption.
+        does not use divide_at_decryption. Under BFV/BGV the decrypted outputs
+        still carry fixed-point scales: see CompiledAggregation.output_divisors.
         """
         from ..compiler import compile_aggregation
         plain_values = [{k: float(v) for k, v in m.items() if self.metrics.get(k) == 'plain'} for m in metrics]
         start = time.time()
-        if fhe_manager is not None:
+        if fhe_manager is not None and hasattr(fhe_manager, 'configure_integer'):
+            program = compile_aggregation(
+                self.rule, len(models), model_size, scheme=fhe_manager.SCHEME, weights=weights,
+                client_ids=client_ids, metric_values=plain_values, context_depth=fhe_manager.mult_depth,
+                ring_dim=fhe_manager.cc.GetRingDimension(), plaintext_bits=fhe_manager.plaintext_bits,
+                precision_bits=fhe_manager.scale_bits)
+        elif fhe_manager is not None:
             program = compile_aggregation(
                 self.rule, len(models), model_size, weights=weights, client_ids=client_ids,
                 metric_values=plain_values, context_depth=fhe_manager.mult_depth,

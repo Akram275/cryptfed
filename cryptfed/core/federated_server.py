@@ -117,17 +117,19 @@ class FederatedServer:
         # whoever decrypts it; every other path leaves the divisor at 1.
         self.global_model_divisor = 1.0
         # Encrypted scalar a compiled aggregation divides the model by after
-        # decryption (divide_at_decryption); the orchestrator has it decrypted.
+        # decryption (divide_at_decryption); the orchestrator has it decrypted
+        # and multiplies it by pending_divisor_factor (fixed-point scales).
         self.pending_divisor = None
+        self.pending_divisor_factor = 1.0
 
     @property
     def model_size(self) -> int:
         return int(sum(w.size for w in self._model_template.get_weights()))
 
-    def prepare_compiled_aggregation(self, clients_per_round: int):
-        """Compile a custom aggregation and size the CKKS context for it (before keys exist)."""
+    def prepare_compiled_aggregation(self, clients_per_round: int, weights: List[float] = None):
+        """Compile a custom aggregation and size the FHE context for it (before keys exist)."""
         return self.aggregator.prepare(clients_per_round, self.model_size,
-                                       self.fhe_manager if self.use_fhe else None)
+                                       self.fhe_manager if self.use_fhe else None, weights=weights)
 
     def init_session(self, clients: List[FederatedClient] = []):
         # State: UNINITIALIZED -> INITIALIZING_CRYPTO or IDLE
@@ -304,9 +306,12 @@ class FederatedServer:
             self.fhe_manager if self.use_fhe else None)
 
         if self.use_fhe:
+            model_divisor, factor = self.aggregator.last_program.output_divisors(
+                self.fhe_manager.quantization_scale)
             self.encrypted_global_model = model
-            self.global_model_divisor = 1.0
+            self.global_model_divisor = model_divisor
             self.pending_divisor = divisor
+            self.pending_divisor_factor = factor
         else:
             vector = model / divisor if divisor is not None else model
             self.encrypted_global_model = self._reshape(vector)
