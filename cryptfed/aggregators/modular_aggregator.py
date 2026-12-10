@@ -151,6 +151,9 @@ class GraphBasedAggregator(ModularAggregator):
         
         # Extract data from payloads based on graph inputs
         variables = self._extract_variables(payloads)
+        ok, errors = self._fhe_graph.validate_against(variables.keys())
+        if not ok:
+            raise ValueError("\n".join(errors))
         
         # Execute the graph
         result = self._execute_graph(variables, cc)

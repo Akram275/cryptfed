@@ -7,7 +7,7 @@ This module provides tools to:
 3. Estimate multiplicative depth for parameter selection
 """
 
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Union
 from dataclasses import dataclass, field
 from enum import Enum
 import numpy as np
@@ -107,13 +107,31 @@ class FHEComputationGraph:
         FHEOperation.CONDITIONAL,
     }
     
-    def __init__(self, name: str = "aggregation"):
+    def __init__(self, name: str = "aggregation", inputs: Optional[Iterable[str]] = None):
+        """
+        Args:
+            name: Graph name.
+            inputs: Names of the variables supplied to the graph. When given,
+                validate() reports any other name a node consumes before it is
+                produced (a typo, for instance). Without it, every consumed
+                name that no node produces is taken to be an input, and
+                missing variables are only caught by validate_against().
+        """
         self.name = name
         self.nodes: List[FHEOperationNode] = []
-        self.input_names: Set[str] = set()
+        self.declared_inputs: Optional[Set[str]] = set(inputs) if inputs is not None else None
         self.output_names: Set[str] = set()
         self._validated = False
         self._max_depth = 0
+
+    @property
+    def input_names(self) -> Set[str]:
+        """Variables the graph reads but does not compute."""
+        if self.declared_inputs is not None:
+            return set(self.declared_inputs)
+        produced = {node.output_name for node in self.nodes}
+        return {inp for node in self.nodes for inp in node.inputs
+                if isinstance(inp, str) and inp not in produced}
     
     def add_operation(self, operation: FHEOperation, inputs: List[Union[str, float, int]], 
                      output_name: str, metadata: Optional[Dict] = None) -> 'FHEComputationGraph':
@@ -126,12 +144,6 @@ class FHEComputationGraph:
         )
         self.nodes.append(node)
         self.output_names.add(output_name)
-        
-        # Track input names (string inputs are variable names)
-        for inp in inputs:
-            if isinstance(inp, str):
-                self.input_names.add(inp)
-        
         self._validated = False  # Invalidate previous validation
         return self
     
@@ -153,15 +165,23 @@ class FHEComputationGraph:
                     f"{[op.value for op in self.SUPPORTED_OPS]}"
                 )
         
-        # Check for undefined inputs
-        defined_vars = self.input_names.copy()
+        # Check for duplicate outputs
+        seen_outputs = set()
         for node in self.nodes:
-            for inp in node.inputs:
-                if isinstance(inp, str) and inp not in defined_vars:
-                    errors.append(
-                        f"Node '{node.output_name}' references undefined variable '{inp}'"
-                    )
-            defined_vars.add(node.output_name)
+            if node.output_name in seen_outputs:
+                errors.append(f"Variable '{node.output_name}' is produced by more than one node")
+            seen_outputs.add(node.output_name)
+
+        # Check for undefined inputs. Before, every string input was recorded
+        # as a graph input, so this check could never fail.
+        if self.declared_inputs is not None:
+            defined_vars = self.declared_inputs | seen_outputs
+            for node in self.nodes:
+                for inp in node.inputs:
+                    if isinstance(inp, str) and inp not in defined_vars:
+                        errors.append(
+                            f"Node '{node.output_name}' references undefined variable '{inp}'"
+                        )
         
         # Check for cycles (simplified check)
         if self._has_cycle():
@@ -170,6 +190,15 @@ class FHEComputationGraph:
         self._validated = len(errors) == 0
         return self._validated, errors
     
+    def validate_against(self, available: Iterable[str]) -> tuple[bool, List[str]]:
+        """Check that the variables a run provides cover the graph's inputs."""
+        available = set(available)
+        missing = sorted(self.input_names - available)
+        if not missing:
+            return True, []
+        return False, [f"Graph '{self.name}' needs variables {missing}, which are not provided. "
+                       f"Available: {sorted(available)}"]
+
     def _has_cycle(self) -> bool:
         """Simple cycle detection using topological sort approach"""
         # Build dependency graph
@@ -310,8 +339,8 @@ class FHEGraphBuilder:
         graph = builder.build()
     """
     
-    def __init__(self, name: str = "aggregation"):
-        self.graph = FHEComputationGraph(name)
+    def __init__(self, name: str = "aggregation", inputs: Optional[Iterable[str]] = None):
+        self.graph = FHEComputationGraph(name, inputs)
     
     def add(self, var1: str, var2: str, output: str) -> 'FHEGraphBuilder':
         """Add two encrypted variables"""
