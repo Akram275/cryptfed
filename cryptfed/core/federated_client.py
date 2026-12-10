@@ -342,31 +342,14 @@ class FederatedClient:
 
             encrypted_chunks = self.encryption_service.encrypt(weight_chunks, self.client_id)
 
-            # Track FHE bandwidth
+            # Track FHE bandwidth: the size of the serialized ciphertexts that
+            # would be sent. (The previous estimate multiplied polynomial
+            # objects or Python object sizes by 16, unrelated to the payload.)
             if bm:  # Using the benchmark manager from earlier in the method
-                # Calculate approximate size based on the scheme type
-                total_size = 0
-                import sys
-
-                for chunk in encrypted_chunks:
-                    try:
-                        if isinstance(chunk, onp.FHETensor):  # CKKS type (FHETensor)
-                            # For CKKS tensors, use numpy array size
-                            total_size += chunk.data.size * 16  # Approximate size per complex number
-                        else:  # OpenFHE type or other
-                            if hasattr(chunk, 'GetElements'):
-                                elements = chunk.GetElements()
-                                # If elements is a list, sum its components
-                                if isinstance(elements, list):
-                                    total_size += sum(elements) * 16
-                                else:
-                                    total_size += elements * 16
-                            else:
-                                # Fallback to system size
-                                total_size += sys.getsizeof(chunk)
-                    except Exception:
-                        # Fallback if any estimation fails
-                        total_size += sys.getsizeof(chunk)
+                total_size = sum(
+                    len(Serialize(chunk.data if isinstance(chunk, onp.FHETensor) else chunk, BINARY))
+                    for chunk in encrypted_chunks
+                )
 
                 # Log with the correct metric name from BenchmarkProfile.FHE_BANDWIDTH
                 bm.log_event(self.client_id, 'Network Transfer Size', total_size, unit='bytes')

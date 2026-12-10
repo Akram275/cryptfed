@@ -89,3 +89,18 @@ def test_fhe_run_without_test_data():
     model = CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=(None, None),
                      use_fhe=True, fhe_scheme="ckks", num_rounds=2).run()
     assert all(np.all(np.isfinite(w)) for w in model.get_weights())
+
+
+@pytest.mark.fhe
+def test_bandwidth_metric_is_the_serialized_ciphertext_size(test_data):
+    import openfhe
+    clients = make_clients(2)
+    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=True,
+                    fhe_scheme="bfv", num_rounds=1)
+    orch.run()
+    df = orch.server.benchmark_manager.get_benchmark_data()
+    logged = df[df["metric"] == "Network Transfer Size"]["value"].tolist()
+    m = orch.server.fhe_manager
+    one = m.encrypt(m.split_vector(np.zeros(5)), "x")[0]
+    assert len(logged) == 2
+    assert all(abs(v - len(openfhe.Serialize(one, openfhe.BINARY))) < 0.01 * v for v in logged)
