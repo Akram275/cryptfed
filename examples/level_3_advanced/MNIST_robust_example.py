@@ -243,7 +243,7 @@ def compare_aggregators():
         ("median", {}),
         ("krum", {"f": 4}),
         ("multi_krum", {"f": 4, "m": 12}),
-        ("flame", {"cluster_threshold": 0.7}),
+        ("flame", {"noise_lambda": 0.001}),
         ("fools_gold", {"memory_size": 5}),
     ]
     

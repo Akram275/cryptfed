@@ -78,3 +78,36 @@ def test_foolsgold_requires_ids_and_global_model():
     from cryptfed.aggregators.fools_gold import FoolsGold
     with pytest.raises(ValueError):
         FoolsGold().aggregate([np.ones(3), np.zeros(3)], [1, 1])
+
+
+def test_flame_excludes_a_minority_cluster_and_clips():
+    from cryptfed.aggregators.flame_byzantine import FlameByzantine
+    rng = np.random.default_rng(0)
+    dim = 40
+    direction = rng.normal(size=dim)
+    honest = [direction + rng.normal(scale=0.3, size=dim) for _ in range(6)]
+    backdoor_dir = rng.normal(size=dim)
+    attackers = [10 * backdoor_dir + rng.normal(scale=0.1, size=dim) for _ in range(3)]
+    global_model = rng.normal(size=dim)
+    updates = [global_model + d for d in honest + attackers]
+    agg = FlameByzantine(noise_lambda=0.0, seed=0)
+    new = agg.aggregate(updates, [1.0] * 9, client_ids=[str(i) for i in range(9)], global_model=global_model)
+    assert set(agg.last_admitted) == set(range(6))
+    # Admitted updates are clipped to the median norm, so the step is at most that.
+    median_norm = np.median([np.linalg.norm(d) for d in honest + attackers])
+    assert np.linalg.norm(new - global_model) <= median_norm + 1e-9
+    # The result points towards the honest direction, not the backdoor.
+    step = new - global_model
+    assert step @ direction > 0 and abs(step @ backdoor_dir) < abs(step @ direction)
+
+
+def test_flame_adds_noise_proportional_to_clipping_bound():
+    from cryptfed.aggregators.flame_byzantine import FlameByzantine
+    rng = np.random.default_rng(1)
+    global_model = np.zeros(20000)
+    updates = [global_model + rng.normal(size=20000) for _ in range(5)]
+    quiet = FlameByzantine(noise_lambda=0.0, seed=0).aggregate(updates, [1] * 5, client_ids=list("abcde"),
+                                                               global_model=global_model)
+    noisy_agg = FlameByzantine(noise_lambda=0.01, seed=0)
+    noisy = noisy_agg.aggregate(updates, [1] * 5, client_ids=list("abcde"), global_model=global_model)
+    assert abs(np.std(noisy - quiet) - 0.01 * noisy_agg.last_clipping_bound) < 0.1 * 0.01 * noisy_agg.last_clipping_bound

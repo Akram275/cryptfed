@@ -32,7 +32,7 @@ setup(
         "pandas>=1.3.0",
         "matplotlib>=3.3.0",
         "psutil>=5.8.0",
-        "scikit-learn>=1.0.0",
+        "scikit-learn>=1.3.0",
     ],
     extras_require={
         "plotting": [

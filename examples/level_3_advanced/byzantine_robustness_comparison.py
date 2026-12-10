@@ -307,7 +307,7 @@ def main():
         ("trimmed_mean", {"beta": 2}, "sign_flipping"),
         ("krum", {"f": 4}, "random_noise"),
         ("multi_krum", {"f": 4, "m": 8}, "label_shuffling"),
-        ("flame", {"cluster_threshold": 0.6}, "sign_flipping"),
+        ("flame", {"noise_lambda": 0.001}, "sign_flipping"),
         ("fools_gold", {"memory_size": 5}, "random_noise"),
         ("plaintext_fedavg", {}, "label_shuffling"),  # Vulnerable baseline
     ]
