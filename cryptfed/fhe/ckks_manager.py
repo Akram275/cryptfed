@@ -51,6 +51,7 @@ class CKKSManager(BaseFHEManager):
         Decrypts each ciphertext chunk and returns a list of padded numpy arrays.
         The server is responsible for concatenation and trimming.
         """
+        self._require_secret_key()
         decrypted_chunks = []
         for chunk in ciphertext_chunks:
             # The high-level API handles unpacking and returns a padded numpy array

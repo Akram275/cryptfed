@@ -45,6 +45,7 @@ class BGVManager(IntegerEncodingMixin, BaseFHEManager):
         """
         Decrypts each ciphertext chunk and returns a list of padded numpy arrays.
         """
+        self._require_secret_key()
         decrypted_chunks = []
         for chunk in ciphertext_chunks:
             decrypted_chunks.append(self._decode(self.cc.Decrypt(self._secret_key, chunk)))

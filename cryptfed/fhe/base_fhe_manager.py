@@ -1,3 +1,4 @@
+import copy
 from abc import ABC, abstractmethod
 from typing import List, Any
 import numpy as np
@@ -56,6 +57,28 @@ class BaseFHEManager(ABC):
         if len(flat) < length:
             raise ValueError(f"Decrypted {len(flat)} values but the model has {length}.")
         return flat[:length]
+
+    # --- Key separation -----------------------------------------------------
+
+    @property
+    def has_secret_key(self) -> bool:
+        return self._secret_key is not None
+
+    def public_view(self) -> 'BaseFHEManager':
+        """A copy sharing the crypto context and public key but no secret key.
+
+        This is what the server holds in single-key mode: it can encrypt and
+        evaluate, but every decryption has to go through a key-holding client.
+        """
+        view = copy.copy(self)
+        view._secret_key = None
+        if hasattr(view, 'keys'):
+            view.keys = None
+        return view
+
+    def _require_secret_key(self):
+        if self._secret_key is None:
+            raise PermissionError(f"{type(self).__name__} holds no secret key: only key-holding clients can decrypt.")
 
     def get_public_context(self) -> dict:
         if not self._public_context:

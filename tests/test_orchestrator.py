@@ -26,3 +26,20 @@ def test_run_returns_decrypted_final_model_ckks(test_data):
     expected = np.mean([np.concatenate([w.ravel() for w in c.model.get_weights()]) for c in clients], axis=0)
     returned = np.concatenate([w.ravel() for w in model.get_weights()])
     np.testing.assert_allclose(returned, expected, atol=1e-4)
+
+
+@pytest.mark.fhe
+@pytest.mark.parametrize("scheme", ["ckks", "bfv", "bgv"])
+def test_single_key_server_holds_no_secret_key(test_data, scheme):
+    clients = make_clients(3)
+    orchestrator = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data,
+                            use_fhe=True, fhe_scheme=scheme, num_rounds=1)
+    orchestrator.run()
+    server_manager = orchestrator.server.fhe_manager
+    assert not server_manager.has_secret_key
+    assert getattr(server_manager, "keys", None) is None
+    with pytest.raises(PermissionError):
+        server_manager.decrypt(orchestrator.server.get_encrypted_global_model())
+    # Clients share the key and can decrypt.
+    assert all(c.encryption_service.has_secret_key for c in clients)
+    clients[1].decrypt_model_chunks(orchestrator.server.get_encrypted_global_model())

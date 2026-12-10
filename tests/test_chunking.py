@@ -15,10 +15,7 @@ def _session(scheme, crypto_setting):
     clients = make_clients(2, model_fn=big_model)
     orch = CrypTFed(model_fn=big_model, clients=clients, test_data=(None, None), use_fhe=True,
                     fhe_scheme=scheme, crypto_setting=crypto_setting, threshold_parties=2)
-    orch.server.init_session(clients)
-    for c in clients:
-        c.connect_to_server(orch.server.get_public_context(), orch.server.fhe_manager)
-    orch.server.initialize_encrypted_global_model()
+    orch.setup_session()
     return orch
 
 

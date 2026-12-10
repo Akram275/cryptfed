@@ -127,6 +127,18 @@ class FederatedClient:
             self.state_machine.transition_to(ClientState.CONNECTED)
             self.state_machine.transition_to(ClientState.IDLE)
 
+    # --- Single-key setup ---
+    def generate_single_key_material(self, fhe_manager: Any) -> Any:
+        """Generate the shared key pair on this client and keep the secret key.
+
+        Returns a public view of the manager (crypto context and public key,
+        no secret key), which is all the server receives.
+        """
+        logging.getLogger(__name__).info(f"Client {self.client_id} generating the single-key key pair...")
+        fhe_manager.generate_crypto_context_and_keys()
+        self.encryption_service = fhe_manager
+        return fhe_manager.public_view()
+
     # --- Methods for Threshold FHE Protocol ---
     def generate_secret_key_share(self, cc: Any) -> Any:
         """Generates a key pair share and returns the SECRET part for setup."""
