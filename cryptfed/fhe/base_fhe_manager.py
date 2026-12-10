@@ -26,6 +26,14 @@ class BaseFHEManager(ABC):
         """Decrypts a list of ciphertexts and reconstructs the original vector."""
         pass
 
+    def encrypt_scalar(self, value: float, client_id: str) -> List[Any]:
+        """Encrypt one number so that it acts on every slot of a vector.
+
+        openfhe-numpy replicates a length-1 CKKS tensor in every slot; the
+        integer managers override this to replicate the value explicitly.
+        """
+        return self.encrypt([np.array([float(value)])], client_id)
+
     # --- Chunking -----------------------------------------------------------
     # A model vector is split into fixed-size chunks of `chunk_size` values,
     # one ciphertext per chunk, and the last chunk is zero-padded. Every party

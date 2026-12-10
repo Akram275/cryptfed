@@ -1,27 +1,115 @@
-"""Fixed-point encoding shared by the exact schemes (BFV/BGV, single-key and threshold)."""
-from typing import Any, List
+"""Fixed-point encoding and context parameters shared by the exact schemes
+(BFV/BGV, single-key and threshold)."""
+import logging
+import math
+from typing import Any, List, Optional
 
 import numpy as np
+from openfhe import CCParamsBFVRNS, CCParamsBGVRNS, GenCryptoContext, PKESchemeFeature
 
 
 class IntegerEncodingMixin:
     """Quantize real vectors to integers mod p and decode them back.
 
     A value x is encoded as round(x * quantization_scale), centred in
-    (-p/2, p/2]. Managers using this mixin must set `self.cc`,
-    `self.slot_count` and `self.quantization_scale`.
+    (-p/2, p/2]. Managers using this mixin set `SCHEME` ('bfv' or 'bgv') and
+    call _init_integer_params() in their constructor.
 
-    Aggregation computes sum_i w_i * q(x_i) mod p with integer weights w_i, so
-    the encoding is only exact while |x| * scale * sum_i w_i < p/2. The
-    integer aggregator keeps sum_i w_i <= MAX_TOTAL_WEIGHT, and encryption
-    rejects values outside +-max_abs_value, so a sum can never wrap around.
+    For the built-in integer FedAvg, aggregation computes sum_i w_i * q(x_i)
+    mod p with integer weights w_i, so the encoding is only exact while
+    |x| * scale * sum_i w_i < p/2. That aggregator keeps
+    sum_i w_i <= MAX_TOTAL_WEIGHT, and encryption rejects values outside
+    +-max_abs_value, so a sum can never wrap around. A compiled custom
+    aggregation instead sizes p for its own outputs and sets `value_bound`.
     """
 
+    SCHEME = 'bfv'
+    IS_THRESHOLD = False
     MAX_TOTAL_WEIGHT = 2 ** 11
+    DEFAULT_PLAINTEXT_MODULUS = 17180557313   # 34 bits, = 1 mod 2^17
+    DEFAULT_SCALE_BITS = 16
+
+    # ------------------------------------------------------------ parameters
+    def _init_integer_params(self, mult_depth: int):
+        self.mult_depth = mult_depth
+        self.plaintext_modulus = self.DEFAULT_PLAINTEXT_MODULUS
+        self.quantization_scale = float(2 ** self.DEFAULT_SCALE_BITS)
+        self.value_bound: Optional[float] = None
+        self.needs_sum_keys = False
+        self._ring_cache = {}
+
+    def configure_integer(self, mult_depth: int, plaintext_bits: Optional[int] = None,
+                          scale_bits: Optional[int] = None, value_bound: Optional[float] = None,
+                          sum_keys: bool = False):
+        """Size the context for a compiled aggregation (before key generation).
+
+        plaintext_bits: size of the plaintext modulus (a prime = 1 mod 2^17).
+        scale_bits: inputs are quantized to multiples of 2^-scale_bits.
+        value_bound: encryption rejects values with a larger magnitude.
+        sum_keys: generate the rotation keys used by slot sums.
+        """
+        if getattr(self, 'cc', None) is not None:
+            raise RuntimeError("The context already exists: configure it before key generation.")
+        if mult_depth < 1:
+            raise ValueError("mult_depth must be at least 1.")
+        from ..compiler.integer import plaintext_prime
+        self.mult_depth = int(mult_depth)
+        if plaintext_bits is not None:
+            self.plaintext_modulus = plaintext_prime(int(plaintext_bits))
+        if scale_bits is not None:
+            self.quantization_scale = float(2 ** int(scale_bits))
+        self.value_bound = value_bound
+        self.needs_sum_keys = bool(sum_keys)
+        self._ring_cache = {}
 
     @property
+    def scale_bits(self) -> int:
+        return int(round(math.log2(self.quantization_scale)))
+
+    @property
+    def plaintext_bits(self) -> int:
+        return self.plaintext_modulus.bit_length()
+
+    def _integer_params(self, mult_depth: Optional[int] = None, plaintext_modulus: Optional[int] = None):
+        params = CCParamsBGVRNS() if self.SCHEME == 'bgv' else CCParamsBFVRNS()
+        params.SetMultiplicativeDepth(self.mult_depth if mult_depth is None else mult_depth)
+        params.SetPlaintextModulus(plaintext_modulus or self.plaintext_modulus)
+        if self.IS_THRESHOLD:
+            params.SetThresholdNumOfParties(self.threshold)
+        return params
+
+    def ring_dim_for(self, depth: int, plaintext_bits: int) -> int:
+        """Ring dimension OpenFHE picks for this depth and plaintext modulus size."""
+        from ..compiler.integer import plaintext_prime
+        key = (max(1, int(depth)), int(plaintext_bits))
+        if key not in self._ring_cache:
+            params = self._integer_params(key[0], plaintext_prime(key[1]))
+            self._ring_cache[key] = GenCryptoContext(params).GetRingDimension()
+        return self._ring_cache[key]
+
+    def _make_context(self):
+        self.cc = GenCryptoContext(self._integer_params())
+        self.slot_count = self.cc.GetRingDimension()
+        self.cc.Enable(PKESchemeFeature.PKE)
+        self.cc.Enable(PKESchemeFeature.KEYSWITCH)
+        self.cc.Enable(PKESchemeFeature.LEVELEDSHE)
+        if self.needs_sum_keys:
+            self.cc.Enable(PKESchemeFeature.ADVANCEDSHE)
+        if self.IS_THRESHOLD:
+            self.cc.Enable(PKESchemeFeature.MULTIPARTY)
+        p = self.cc.GetPlaintextModulus()
+        logging.getLogger(__name__).info(
+            f"{'Threshold ' if self.IS_THRESHOLD else ''}{self.SCHEME.upper()} context generated. "
+            f"Slot count: {self.slot_count}, depth {self.mult_depth}, plaintext modulus {p} "
+            f"({p.bit_length()} bits)")
+        return self.cc
+
+    # ------------------------------------------------------------ encoding
+    @property
     def max_abs_value(self) -> float:
-        """Largest |x| that stays exact after a weighted aggregation."""
+        """Largest |x| that encryption accepts."""
+        if self.value_bound is not None:
+            return self.value_bound
         p = self.cc.GetPlaintextModulus()
         return (p // 2) / (self.quantization_scale * self.MAX_TOTAL_WEIGHT)
 
@@ -29,12 +117,15 @@ class IntegerEncodingMixin:
         chunk = np.asarray(chunk, dtype=np.float64)
         largest = float(np.max(np.abs(chunk))) if chunk.size else 0.0
         if not np.isfinite(largest) or largest > self.max_abs_value:
-            raise ValueError(
-                f"Value {largest:.4g} is outside the exact range +-{self.max_abs_value:.4g} of "
-                f"{type(self).__name__} (plaintext modulus {self.cc.GetPlaintextModulus()}, "
-                f"scale {self.quantization_scale:g}); a weighted sum could wrap around mod p."
-            )
-        quantized = (np.asarray(chunk) * self.quantization_scale).round().astype(np.int64).tolist()
+            if self.value_bound is not None:
+                hint = ("the compiled aggregation was sized for this bound: raise it with "
+                        "@aggregation(value_bound=...) or clip the values")
+            else:
+                hint = (f"plaintext modulus {self.cc.GetPlaintextModulus()}, scale "
+                        f"{self.quantization_scale:g}: a weighted sum could wrap around mod p")
+            raise ValueError(f"Value {largest:.4g} is outside the exact range +-{self.max_abs_value:.4g} "
+                             f"of {type(self).__name__} ({hint}).")
+        quantized = (chunk * self.quantization_scale).round().astype(np.int64).tolist()
         if len(quantized) < self.slot_count:
             quantized.extend([0] * (self.slot_count - len(quantized)))
         return quantized
@@ -45,3 +136,74 @@ class IntegerEncodingMixin:
         p = self.cc.GetPlaintextModulus()
         int_vector[int_vector > p // 2] -= p
         return int_vector.astype(np.float64) / self.quantization_scale
+
+    def _encryption_key(self):
+        return self._public_context["pk"]
+
+    def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
+        key = self._encryption_key()
+        return [self.cc.Encrypt(key, self.cc.MakePackedPlaintext(self._quantize(chunk)))
+                for chunk in data_chunks]
+
+    def encrypt_scalar(self, value: float, client_id: str) -> List[Any]:
+        """Encrypt a scalar in every slot, so it multiplies a whole vector slot-wise."""
+        return self.encrypt([np.full(self.slot_count, float(value))], client_id)
+
+    def decrypt_raw(self, ciphertext: Any) -> np.ndarray:
+        """Decrypt a raw ciphertext (e.g. a homomorphically computed scalar)."""
+        self._require_secret_key()
+        return self._decode(self.cc.Decrypt(self._secret_key, getattr(ciphertext, 'data', ciphertext)))
+
+    def decrypt(self, ciphertext_chunks: List[Any], **kwargs) -> List[np.ndarray]:
+        """Decrypt each chunk; returns padded arrays (the caller trims them)."""
+        return [self.decrypt_raw(chunk) for chunk in ciphertext_chunks]
+
+
+class SingleKeyIntegerManager(IntegerEncodingMixin):
+    """Key generation for single-key BFV/BGV."""
+
+    def generate_crypto_context_and_keys(self) -> None:
+        import time
+        start = time.time()
+        self._make_context()
+        keys = self.cc.KeyGen()
+        self.cc.EvalMultKeyGen(keys.secretKey)
+        if self.needs_sum_keys:
+            self.cc.EvalSumKeyGen(keys.secretKey)
+        self._public_context = {"pk": keys.publicKey}
+        self._secret_key = keys.secretKey
+        if self.benchmark_manager:
+            self.benchmark_manager.log_event(f'FHE Setup ({self.SCHEME.upper()})', 'Setup Time', time.time() - start)
+
+
+class ThresholdIntegerManager(IntegerEncodingMixin):
+    """Context and joint-key handling for threshold BFV/BGV (keys come from the
+    ThresholdChannel; the manager never sees a secret share)."""
+
+    IS_THRESHOLD = True
+
+    def generate_crypto_context(self) -> Any:
+        return self._make_context()
+
+    def generate_crypto_context_and_keys(self):
+        raise NotImplementedError("Single-key generation is not supported in Threshold mode.")
+
+    def set_joint_public_key(self, joint_public_key: Any):
+        """Install the joint public key produced by ThresholdChannel.collaborative_keygen."""
+        if not self.cc:
+            raise RuntimeError("CryptoContext not generated.")
+        self.joint_public_key = joint_public_key
+
+    def _encryption_key(self):
+        if not self.joint_public_key:
+            raise RuntimeError("Joint public key not generated.")
+        return self.joint_public_key
+
+    def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
+        return self._decode(self.cc.MultipartyDecryptFusion(decryption_shares))
+
+    def decrypt(self, ciphertext_chunks: List[Any], **kwargs):
+        raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")
+
+    def decrypt_raw(self, ciphertext: Any):
+        raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")

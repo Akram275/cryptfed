@@ -411,9 +411,8 @@ class FederatedClient:
 
             # If encryption is requested but we have no encryption service, fallback to plaintext
             if should_encrypt and self.encryption_service:
-                # Encrypt the scalar value using the encryption service
-                # We wrap it in a list as the encrypt method typically expects a list of chunks
-                encrypted_val = self.encryption_service.encrypt([np.array([value])], self.client_id)
+                # One ciphertext holding the value in every slot
+                encrypted_val = self.encryption_service.encrypt_scalar(value, self.client_id)
                 builder.add_custom(name, encrypted_val, encrypted=True)
             else:
                 builder.add_statistic(name, value, encrypted=False)
