@@ -1,6 +1,6 @@
 # CrypTFed: Privacy-Preserving Federated Learning with Homomorphic Encryption
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![TensorFlow 2.8+](https://img.shields.io/badge/TensorFlow-2.8+-orange.svg)](https://www.tensorflow.org/)
 
 **CrypTFed** is a comprehensive federated learning library that combines **privacy-preserving cryptography** with **Byzantine-robust aggregation algorithms**. It enables secure, decentralized machine learning with homomorphic encryption (FHE) while defending against malicious participants.
@@ -67,7 +67,7 @@ For a complete demonstration, see [`protocol_state_machine_demo.py`](examples/pr
 ## Installation
 
 ### Prerequisites
-- Python 3.8+
+- Python 3.9+
 - TensorFlow 2.8+
 - Git
 
