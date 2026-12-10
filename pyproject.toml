@@ -71,11 +71,8 @@ Homepage = "https://github.com/Akram275/cryptfed"
 Repository = "https://github.com/Akram275/cryptfed.git"
 "Bug Reports" = "https://github.com/Akram275/cryptfed/issues"
 
-[tool.setuptools]
-packages = ["cryptfed"]
-
-[tool.setuptools.package-data]
-cryptfed = ["py.typed"]
+[tool.setuptools.packages.find]
+include = ["cryptfed*"]
 
 [tool.black]
 line-length = 88
