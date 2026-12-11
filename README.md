@@ -89,6 +89,9 @@ For a complete demonstration, see [`protocol_state_machine_demo.py`](examples/pr
 - Linux x86_64 with glibc 2.34 or newer (e.g. Ubuntu 22.04+), and CPython 3.10 or 3.12:
   `openfhe-numpy` publishes wheels only for these, so `pip install` fails elsewhere
   (macOS, Windows, Python 3.11 or 3.13) unless OpenFHE is built from source.
+- OpenFHE 1.5.x (`openfhe` and `openfhe-numpy` 1.5.1, installed automatically). The
+  compiler's CKKS limits were measured on this version, so newer releases are not
+  accepted until they have been checked.
 - TensorFlow 2.8+
 - Git
 

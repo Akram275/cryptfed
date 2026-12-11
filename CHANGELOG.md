@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Krum/Multi-Krum: `f=0` can be chosen, `n >= 2f + 3` is enforced; SecureKrum scores whole updates with the Krum rule.
 - FHE runs without test data crashed on a forbidden state transition.
 - Bandwidth is measured as the serialized ciphertext size.
-- Packaging: wheels now include all subpackages; `openfhe` is declared; Python >= 3.10, Linux x86_64 only (the platforms `openfhe-numpy` publishes wheels for: CPython 3.10 and 3.12).
+- Packaging: wheels now include all subpackages; `openfhe` is declared; OpenFHE pinned to 1.5.x (the version the CKKS limits were measured on); Python >= 3.10, Linux x86_64 only (the platforms `openfhe-numpy` publishes wheels for: CPython 3.10 and 3.12).
 - Custom aggregations (found by differential fuzzing against a NumPy reference and by whole sessions under every scheme):
   - BFV/BGV results could decrypt to garbage: the noise model mispredicted OpenFHE's noise budget (e.g. a slot sum followed by a product, and every threshold session). The setup now verifies the depth by running the rule on worst-case inputs in a throwaway context with the session's parameters and kind of keys, and a round may not exceed the verified noise.
   - CKKS results could decrypt to garbage at the last level of the context: values above about 2^16, and, much earlier, products and cross-level additions involving a plaintext constant added upstream (off by exactly 2^10 once the result or the scaled constant passes about 2^9; this affected Estrin evaluations of polynomials with large coefficients and rules such as `weight * (4 - loss) * model`). The compiler tracks added constants and exact polynomial ranges, and such programs get a spare level.
