@@ -1,6 +1,7 @@
 """Bridge between a compiled custom aggregation (cryptfed.compiler) and the server."""
 import functools
 import logging
+import math
 import time
 from typing import Any, Dict, List, Optional
 
@@ -24,6 +25,9 @@ class CompiledAggregator(BaseAggregator):
     #: sample counts and plaintext metrics differ from the setup's still fit:
     #: the input precision is chosen to fit with this reserve when possible.
     PLAINTEXT_MARGIN_BITS = 4
+    #: BFV/BGV: the context is verified to decrypt the setup's program with this
+    #: many bits of noise to spare; a round's program may use all but one of them.
+    NOISE_MARGIN_BITS = 4
     is_compiled = True
 
     def __init__(self, rule: Any, benchmark_manager: Any = None):
@@ -36,6 +40,8 @@ class CompiledAggregator(BaseAggregator):
         self.setup_program = None
         self.last_program = None
         self.last_stats: Dict[str, Any] = {}
+        self._warned = set()
+        self.noise_budget: Optional[float] = None
 
     @property
     def requires_plaintext_updates(self) -> bool:
@@ -68,27 +74,61 @@ class CompiledAggregator(BaseAggregator):
                 program = compile_setup(max_plaintext_bits=MAX_T_BITS[scheme] - self.PLAINTEXT_MARGIN_BITS)
             except CompilationError:
                 program = compile_setup()
-            # Spare bits, as many as OpenFHE accepts (threshold BGV allows fewer).
-            bits = min(MAX_T_BITS[scheme], program.plaintext_bits + self.PLAINTEXT_MARGIN_BITS)
-            while True:
-                depth = max(program.depth, program.plan.context_depth(bits, scheme))
-                try:
-                    fhe_manager.ring_dim_for(depth, bits)
-                    break
-                except ValueError:
-                    if bits <= program.plaintext_bits:
-                        raise
-                    bits -= 1
+            depth, bits, margin = self._verified_integer_context(program, model_size, fhe_manager)
             fhe_manager.configure_integer(depth, plaintext_bits=bits, scale_bits=program.precision_bits,
                                           value_bound=self.rule.value_bound, sum_keys=program.uses_slot_sums)
+            self.noise_budget = program.plan.noise_bits + margin - 1
+            program.depth, program.ring_dim, program.plaintext_bits = depth, fhe_manager.ring_dim_for(depth, bits), bits
+            program.notes.append(f"depth {depth} verified on a test context: exact with {margin} bits of "
+                                 f"noise to spare")
         else:
             fhe_manager.configure_ckks(mult_depth=1, ring_dim=None)
-            program = compile_aggregation(self.rule, num_clients, model_size,
+            program = compile_aggregation(self.rule, num_clients, model_size, weights=weights,
                                           ring_for_depth=fhe_manager.ring_dim_for_depth)
-            fhe_manager.configure_ckks(mult_depth=max(1, program.depth), ring_dim=None)
+            fhe_manager.configure_ckks(mult_depth=max(1, program.context_depth), ring_dim=None)
         self.setup_program = program
         logging.getLogger(__name__).info("Compiled custom aggregation:\n" + program.explain())
+        for note in program.notes:
+            if note.startswith('WARNING'):
+                self._warned.add(note)
+                logging.getLogger(__name__).warning(f"Custom aggregation '{self.rule.name}': {note[9:]}")
         return program
+
+    def _verified_integer_context(self, program, model_size, fhe_manager):
+        """(depth, plaintext_bits, margin_bits): the smallest depth at which the
+        program, run on worst-case inputs in a context with the session's
+        parameters, decrypts exactly with margin_bits of noise to spare.
+
+        BFV/BGV noise budgets follow OpenFHE's choice of moduli, which no simple
+        formula predicts, so the noise model's estimate is only the upper end
+        of the search."""
+        from ..compiler import CompilationError
+        from ..compiler.integer import MAX_T_BITS
+        scheme, plan = fhe_manager.SCHEME, program.plan
+        sums = any(op[0] == 'sum' for op in plan.ops)
+        # Spare plaintext bits for later rounds, as many as OpenFHE accepts.
+        bits = min(MAX_T_BITS[scheme], program.plaintext_bits + self.PLAINTEXT_MARGIN_BITS)
+        first = max(1, plan.depth + (scheme == 'bgv'))
+        while True:
+            last = max(program.depth, plan.context_depth(bits, scheme)) + 2
+            for depth in range(first, last + 1):
+                try:
+                    ring = fhe_manager.ring_dim_for(depth, bits)
+                except ValueError:
+                    continue
+                chunks = math.ceil(model_size / ring)
+                # The test runs at most 2 chunks; a slot sum over K chunks adds
+                # them first, log2(K) more bits of noise.
+                margin = self.NOISE_MARGIN_BITS + (math.ceil(math.log2(chunks)) - 1 if sums and chunks > 2 else 0)
+                if fhe_manager.verify_noise(plan, depth, bits, self.rule.value_bound,
+                                            chunks=min(chunks, 2), margin_bits=margin):
+                    return depth, bits, margin
+            if bits > program.plaintext_bits:
+                bits -= 1       # e.g. threshold BGV accepts fewer bits at a given depth
+                continue
+            raise CompilationError(
+                f"No {scheme.upper()} context up to depth {last} decrypts '{self.rule.name}' exactly "
+                f"(plaintext modulus {bits} bits). Lower value_bound or precision_bits, or use CKKS.")
 
     # ------------------------------------------------------------ rounds
     def run_round(self, models: List[Any], weights: List[float], client_ids: List[str],
@@ -113,7 +153,8 @@ class CompiledAggregator(BaseAggregator):
                 self.rule, len(models), model_size, scheme=fhe_manager.SCHEME, weights=weights,
                 client_ids=client_ids, metric_values=plain_values, context_depth=fhe_manager.mult_depth,
                 ring_dim=fhe_manager.cc.GetRingDimension(), plaintext_bits=fhe_manager.plaintext_bits,
-                precision_bits=fhe_manager.scale_bits)
+                precision_bits=fhe_manager.scale_bits, noise_budget_bits=self.noise_budget,
+                pipeline=self.setup_program.pipeline if self.setup_program is not None else None)
         elif fhe_manager is not None:
             program = compile_aggregation(
                 self.rule, len(models), model_size, weights=weights, client_ids=client_ids,
@@ -124,6 +165,10 @@ class CompiledAggregator(BaseAggregator):
                                           client_ids=client_ids, metric_values=plain_values)
         compile_time = time.time() - start
         self.last_program = program
+        for note in program.notes:
+            if note.startswith('WARNING') and note not in self._warned:
+                self._warned.add(note)
+                logging.getLogger(__name__).warning(f"Custom aggregation '{self.rule.name}': {note[9:]}")
 
         bindings = {}
         for i, model in enumerate(models):

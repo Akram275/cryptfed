@@ -250,7 +250,23 @@ def poly(x: Encrypted, coeffs, domain=None) -> Encrypted:
         if not lo < hi:
             raise CompilationError("domain must be (lo, hi) with lo < hi.")
         G.domains[x.node] = (lo, hi)
+        if G.enc(acc):
+            G.domains[acc] = polynomial_range(coeffs, lo, hi)
     return x._wrap(acc)
+
+
+def polynomial_range(coeffs, lo: float, hi: float):
+    """(min, max) of the polynomial sum_k coeffs[k] t^k for t in [lo, hi], from
+    its values at the end points and at the real critical points inside."""
+    P = np.polynomial.Polynomial(coeffs)
+    points = [lo, hi]
+    if P.degree() >= 2:
+        points += [r.real for r in P.deriv().roots() if abs(r.imag) <= 1e-9 * (1 + abs(r.real))
+                   and lo < r.real < hi]
+    values = P(np.array(points + list(np.linspace(lo, hi, 257))))
+    rlo, rhi = float(np.min(values)), float(np.max(values))
+    margin = 1e-9 * max(1.0, abs(rlo), abs(rhi))
+    return rlo - margin, rhi + margin
 
 
 def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
@@ -388,7 +404,9 @@ class Aggregation:
 
     def trace(self, num_clients: int, model_size: int, weights=None, client_ids=None, metric_values=None):
         tracer = _Tracer(model_size)
-        weights = list(weights) if weights is not None else [1.0 + 0.137 * i for i in range(num_clients)]
+        # Placeholder sample counts before a session: never exactly 1 (a product by
+        # 1 is free, which would under-size the context for real counts).
+        weights = list(weights) if weights is not None else [1.5 + 0.137 * i for i in range(num_clients)]
         client_ids = list(client_ids) if client_ids is not None else [f'client_{i}' for i in range(num_clients)]
         metric_values = metric_values or [{} for _ in range(num_clients)]
         clients = [ClientView(tracer, i, client_ids[i], weights[i], self.metrics, metric_values[i])

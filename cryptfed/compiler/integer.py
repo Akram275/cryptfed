@@ -90,9 +90,12 @@ def extra_levels(noise_bits: float, t_bits: int, scheme: str) -> int:
 
 
 # ------------------------------------------------------------------ intervals
-def intervals(G, roots, value_bound: float, model_size: int) -> Dict[int, Tuple[float, float]]:
+def intervals(G, roots, value_bound: float, model_size: int,
+              domains: Optional[Dict[int, Tuple[float, float]]] = None) -> Dict[int, Tuple[float, float]]:
     """Value range of every node, inputs in [-value_bound, value_bound]; ranges
-    declared with poly(domain=...) / approx are trusted."""
+    declared with poly(domain=...) / approx are trusted, and so are `domains`
+    (e.g. the ranges of polynomial bases, see passes.base_domains)."""
+    domains = domains or {}
     iv = {}
     for n in G.topo(roots):
         op, args, attr = G.nodes[n]
@@ -117,35 +120,47 @@ def intervals(G, roots, value_bound: float, model_size: int) -> Dict[int, Tuple[
             lo, hi = iv[args[0]]
             k = model_size if G.shape(args[0]) == 'vec' else 1
             r = (lo * k, hi * k)
+        elif op == 'cheb':
+            # |T_k| <= 1 on the series' domain
+            b = float(sum(abs(c) for c in attr[0]))
+            r = (-b, b)
         else:
             raise CompilationError(f"Operation '{op}' cannot be evaluated by BFV/BGV.")
-        dom = G.domains.get(n)
-        if dom is not None:
-            r = (max(r[0], dom[0]), min(r[1], dom[1]))
-            if r[0] > r[1]:
-                r = dom
+        for dom in (G.domains.get(n), domains.get(n)):
+            if dom is not None:
+                clamped = (max(r[0], dom[0]), min(r[1], dom[1]))
+                r = clamped if clamped[0] <= clamped[1] else dom
         iv[n] = r
     return iv
 
 
+def _log2_add(a: float, b: float) -> float:
+    """log2(2^a + 2^b) without overflow."""
+    hi, lo = max(a, b), min(a, b)
+    return hi + math.log2(1.0 + 2.0 ** (lo - hi))
+
+
 # ------------------------------------------------------------------ constants
+#: Exact mode keeps a constant as a fraction p/q with q up to this bound: sample-
+#: count weights w_i / W share the denominator W (a round's total sample count),
+#: so a weighted sum costs log2(W) bits of scale, however many clients there are.
+MAX_EXACT_DENOMINATOR = 1 << 32
+
+
 def encode_constant(c: float, mode: str, precision_bits: int) -> Tuple[int, int, float]:
     """c ~ p / q. Returns (p, q, relative error)."""
     if c == int(c) and abs(c) < 2 ** 40:
         return int(c), 1, 0.0
     if mode == 'exact':
-        f = Fraction(c).limit_denominator(1 << precision_bits)
+        f = Fraction(c).limit_denominator(MAX_EXACT_DENOMINATOR)
         if abs(float(f) - c) <= 1e-12 * abs(c):
             return f.numerator, f.denominator, 0.0
-    # About precision_bits significant bits, but at most precision_bits + 4
-    # fractional bits: a constant below 2^-4 gets absolute precision instead, so
-    # that small weights cannot inflate the scale of a whole sum.
+    # precision_bits significant bits, whatever the magnitude: a weight of 1e-5
+    # is as precise as one of 0.5 (if that makes the scale too large for the
+    # plaintext modulus, the compiler lowers the input precision instead).
     e = math.floor(math.log2(abs(c)))
-    k = max(0, min(precision_bits - e - 1, precision_bits + 4))
-    p = round(c * (1 << k))
-    if p == 0:
-        raise CompilationError(f"The constant {c:g} is below the fixed-point precision "
-                               f"2^-{k}; scale the rule or use CKKS.")
+    k = max(0, precision_bits - e - 1)
+    p = round(Fraction(c) * (1 << k))
     return p, 1 << k, abs(p / (1 << k) - c) / abs(c)
 
 
@@ -199,9 +214,21 @@ class IntegerPlan:
         return tuple(val[o] for o in self.outputs)
 
 
+def output_bounds(G, roots, value_bound: float, model_size: int) -> Tuple[float, ...]:
+    """max |value| of every root for inputs in [-value_bound, value_bound]."""
+    from .passes import base_domains
+    iv = intervals(G, roots, value_bound, model_size, base_domains(G, roots))
+    return tuple(max(abs(iv[r][0]), abs(iv[r][1])) for r in roots)
+
+
 def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
-                  value_bound: float, model_size: int) -> IntegerPlan:
-    """Lower an optimised graph to an IntegerPlan (raises CompilationError)."""
+                  value_bound: float, model_size: int,
+                  out_bounds: Optional[Tuple[float, ...]] = None) -> IntegerPlan:
+    """Lower an optimised graph to an IntegerPlan (raises CompilationError).
+
+    out_bounds: known bounds on the outputs (e.g. computed on the graph as
+    written, where declared polynomial ranges are still attached); the tighter
+    of these and this graph's own interval bounds is used."""
     for n in G.topo(roots):
         if G.op(n) == 'cheb':
             raise CompilationError("Chebyshev series need CKKS.")
@@ -283,7 +310,7 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
                 r = push('add', (emit(a, T), emit(b, T)), None, sh)
             else:
                 c, x = (a, b) if G.is_const(a) else (b, a)
-                k = round(G.cval(c) * T)
+                k = round(Fraction(G.cval(c)) * T)   # T can exceed the float range
                 r = emit(x, T) if k == 0 else push('addc', (emit(x, T),), k, sh)
         memo[key] = r
         return r
@@ -292,11 +319,15 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
     scales = tuple(scale(r) for r in roots)
 
     # Output size from the value ranges (one bit of slack for rounding).
-    iv = intervals(G, roots, value_bound, model_size)
+    own = output_bounds(G, roots, value_bound, model_size)
     out_bits = 0
-    for r, s in zip(roots, scales):
-        m = max(abs(iv[r][0]), abs(iv[r][1]))
-        out_bits = max(out_bits, math.ceil(math.log2(m * s + 1)) + 1)
+    for i, (r, s) in enumerate(zip(roots, scales)):
+        m = min(own[i], out_bounds[i]) if out_bounds is not None else own[i]
+        if not math.isfinite(m):
+            raise CompilationError("The rule's output is unbounded for inputs in [-value_bound, value_bound] "
+                                   "(the value range overflows); it cannot be sized for BFV/BGV.")
+        # bit_length(ceil(m * s)) = ceil(log2(m * s + 1)), in exact arithmetic (s can be huge)
+        out_bits = max(out_bits, math.ceil(Fraction(m) * s).bit_length() + 1)
 
     # Ciphertext-product depth and noise bits along every path.
     depth, noise = [], []
@@ -312,11 +343,11 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
             counts['add'] += 1
         elif kind == 'add':
             d = max(depth[a] for a in args)
-            nb = math.log2(2 ** noise[args[0]] + 2 ** noise[args[1]])
+            nb = _log2_add(noise[args[0]], noise[args[1]])
             counts['add'] += 1
         elif kind == 'mul':
             d = max(depth[a] for a in args) + 1
-            nb = math.log2(2 ** noise[args[0]] + 2 ** noise[args[1]])
+            nb = _log2_add(noise[args[0]], noise[args[1]])
             counts['ctct'] += 1
         elif kind == 'sum':
             d, nb = depth[args[0]], noise[args[0]] + SUM_NOISE_BITS

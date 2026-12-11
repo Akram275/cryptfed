@@ -8,7 +8,7 @@ import numpy as np
 from . import passes
 from .cost import predict
 from .dsl import Aggregation, CompilationError
-from .integer import MAX_T_BITS, IntegerPlan, execute_integer, lower_integer
+from .integer import MAX_T_BITS, IntegerPlan, execute_integer, lower_integer, output_bounds
 from .ir import Graph
 from .runtime import execute
 from .cost import op_cost
@@ -19,6 +19,48 @@ MAX_POWER_BASIS_DEGREE = 15
 SCHEMES = ('ckks', 'bfv', 'bgv')
 #: Input precisions tried for BFV/BGV, finest first.
 INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
+#: CKKS at the last level of a context (measured with CrypTFed's parameters,
+#: OpenFHE 1.5.1; beyond these limits decryption silently returns garbage):
+#:  * values must stay below about 2^17 (2^17 at depth 1 up to 2^21 at depth 12);
+#:    one spare level raises the limit to about 2^40;
+#:  * a plaintext constant added there must stay below 2^8 (2^44 one level
+#:    earlier), which also covers the constant term of a Chebyshev series.
+#: A program whose outputs can exceed 2^CKKS_LAST_LEVEL_BITS, or which adds a
+#: constant above 2^CKKS_CONST_ADD_BITS at its last level, gets a spare level.
+CKKS_LAST_LEVEL_BITS = 16
+CKKS_CONST_ADD_BITS = 7
+CKKS_SPARE_LEVEL_BITS = 35
+#: Candidates predicted within this factor of the cheapest are treated as equally
+#: fast (the cost model's median error is ~14%), and the shallowest is chosen:
+#: the context depth also sizes every ciphertext the clients encrypt and upload.
+COST_TIE = 1.10
+#: BFV/BGV: constants rounded by more than this (relative) are reported as a warning.
+MAX_CONSTANT_ERROR = 1e-3
+
+
+def _large_constant_at_last_level(G, roots, depth: int) -> bool:
+    """Does the graph add a plaintext constant above 2^CKKS_CONST_ADD_BITS to a
+    ciphertext at level `depth` (the last one)?"""
+    limit = 2.0 ** CKKS_CONST_ADD_BITS
+    for n in G.topo(roots):
+        op, args, attr = G.nodes[n]
+        if op == 'add' and G.enc(n):
+            a, b = args
+            if G.is_const(a) or G.is_const(b):
+                c, x = (a, b) if G.is_const(a) else (b, a)
+                if abs(G.cval(c)) > limit and G.depth(x) >= depth:
+                    return True
+        elif op == 'cheb' and G.depth(n) >= depth and max(abs(v) for v in attr[0]) > limit:
+            return True
+    return False
+
+
+def _pick(options):
+    """options: tuples (cost, depth, ...). The shallowest among the near-cheapest."""
+    if not options:
+        return None
+    cheapest = min(o[0] for o in options)
+    return min((o for o in options if o[0] <= cheapest * COST_TIE), key=lambda o: (o[1], o[0]))
 
 
 def default_ring_for_depth():
@@ -50,7 +92,14 @@ class CompiledAggregation:
     scheme: str = 'ckks'
     plan: Optional[IntegerPlan] = None      # BFV/BGV: the fixed-point integer program
     plaintext_bits: int = 0                 # BFV/BGV: size of the plaintext modulus
-    value_bound: float = 0.0                # BFV/BGV: bound on every encrypted input
+    value_bound: float = 0.0                # bound on every encrypted input (BFV/BGV: enforced)
+    output_bound: float = 0.0               # bound on |every output| implied by value_bound
+    range_levels: int = 0                   # CKKS: spare level for large values at the last level
+
+    @property
+    def context_depth(self) -> int:
+        """Multiplicative depth of the context the program needs."""
+        return self.depth + self.range_levels
 
     @property
     def precision_bits(self) -> int:
@@ -110,7 +159,9 @@ class CompiledAggregation:
             f"  chosen pipeline : {self.pipeline}",
             (f"  depth           : {self.depth} ({self.plan.depth} from ciphertext products, "
              f"{self.depth - self.plan.depth} for noise)" if self.plan is not None else
-             f"  depth           : {self.depth} (as written: {self.traced_depth})"),
+             f"  depth           : {self.depth} (as written: {self.traced_depth})"
+             + (f" + {self.range_levels} spare level (CKKS range: outputs up to {self.output_bound:.3g}"
+                f" or a large constant at the last level)" if self.range_levels else '')),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
             + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else ''),
@@ -160,7 +211,9 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                         context_depth: Optional[int] = None, ring_dim: Optional[int] = None,
                         max_depth: int = 30, plaintext_bits: Optional[int] = None,
                         precision_bits: Optional[int] = None,
-                        max_plaintext_bits: Optional[int] = None) -> CompiledAggregation:
+                        max_plaintext_bits: Optional[int] = None,
+                        noise_budget_bits: Optional[float] = None,
+                        pipeline: Optional[str] = None) -> CompiledAggregation:
     """Trace `rule` for `num_clients` clients and pick the cheapest optimised graph.
 
     scheme: 'ckks' (approximate arithmetic, polynomials, any depth) or 'bfv' /
@@ -172,12 +225,19 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     precision_bits): candidates that do not fit the context are rejected.
     max_plaintext_bits (BFV/BGV, before a session) caps the plaintext modulus
     below the scheme's maximum, e.g. to keep spare bits for later rounds.
+    noise_budget_bits and pipeline (BFV/BGV, inside a session): the noise the
+    context was verified for (see CompiledAggregator.prepare) and the graph
+    structure it was verified with; a round's program must stay within both.
 
     ring_for_depth: depth -> ring dimension for CKKS, (depth, plaintext_bits) ->
     ring dimension for BFV/BGV. The default asks OpenFHE.
     """
     if not isinstance(rule, Aggregation):
         raise TypeError("rule must be an Aggregation (decorate the function with @aggregation).")
+    if int(num_clients) < 1:
+        raise ValueError(f"num_clients must be at least 1, got {num_clients}.")
+    if int(model_size) < 1:
+        raise ValueError(f"model_size must be at least 1, got {model_size}.")
     scheme = scheme.lower().replace('threshold_', '')
     if scheme not in SCHEMES:
         raise ValueError(f"Unknown scheme '{scheme}'; expected one of {SCHEMES}.")
@@ -185,32 +245,60 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     G = tracer.G
     if not all(G.enc(r) for r in roots):
         raise CompilationError("The returned model does not depend on any encrypted input.")
+    roots = passes.balance_sums(G, roots)
+    # Bounds on the outputs, on the graph as written (where the ranges declared
+    # with poly/approx are attached); every candidate computes the same values.
+    bounds = output_bounds(G, roots, rule.value_bound, model_size)
     if scheme != 'ckks':
         return _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for_depth,
-                                context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits)
+                                context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits,
+                                bounds, noise_budget_bits, pipeline)
     ring_for_depth = ring_for_depth or default_ring_for_depth()
     traced_depth = max(G.depth(r) for r in roots)
+    bound = max(bounds)
+    large_outputs = not bound <= 2.0 ** CKKS_LAST_LEVEL_BITS
+    extra_notes = []
+    if not bound <= 2.0 ** CKKS_SPARE_LEVEL_BITS:
+        extra_notes.append(f"WARNING: for inputs up to value_bound={rule.value_bound:g} the outputs can reach "
+                           f"{bound:.3g}, beyond what CKKS decrypts correctly (~2^{CKKS_SPARE_LEVEL_BITS + 1} "
+                           f"with a spare level). Normalise the rule (e.g. divide sample counts by "
+                           f"r.total_weight) or lower value_bound if the inputs are smaller.")
+    limit = context_depth if context_depth is not None else max_depth
 
-    rows, best = [], None
-    for name, r, info in _candidates(G, roots):
-        D = max(G.depth(x) for x in r)
-        unsafe = any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
-        feasible = not unsafe and D <= (context_depth if context_depth is not None else max_depth)
-        try:
-            N = ring_dim or ring_for_depth(max(D, 1))
-            cost = predict(G, r, N, model_size, context_depth)
-        except ValueError:
-            N, cost, feasible = 0, float('inf'), False
-        rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
-        if feasible and (best is None or (cost, D) < (best[0], best[1])):
-            best = (cost, D, N, name, r, info)
+    def search(allow_spare):
+        rows, options = [], []
+        for name, r, info in _candidates(G, roots):
+            D = max(G.depth(x) for x in r)
+            spare = int(allow_spare and (large_outputs or _large_constant_at_last_level(G, r, D)))
+            unsafe = any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
+            feasible = not unsafe and D + spare <= limit
+            try:
+                N = ring_dim or ring_for_depth(max(D + spare, 1))
+                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else D + spare)
+            except ValueError:
+                N, cost, feasible = 0, float('inf'), False
+            rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
+            if feasible:
+                options.append((cost, D + spare, N, name, r, info, spare))
+        return rows, _pick(options)
+
+    rows, best = search(True)
+    if best is None and context_depth is not None:
+        # Inside a session whose context has no spare level for this round's
+        # program: run without it, and say so.
+        rows, best = search(False)
+        if best is not None:
+            extra_notes.append(f"WARNING: this round's program needs a spare level (outputs up to {bound:.3g}, "
+                               f"or a large constant added at the last level) that the context lacks; "
+                               f"the result may decrypt incorrectly.")
     if best is None:
         need = min(r['depth'] for r in rows if not r['unsafe'])
         raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
-                               f"{context_depth if context_depth is not None else max_depth} available.")
-    cost, D, N, name, r, info = best
+                               f"{limit} available.")
+    cost, _, N, name, r, info, range_levels = best
+    D = max(G.depth(x) for x in r)
     raw_notes = list(tracer.notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
-                                      for p in info]
+                                      for p in info] + extra_notes
     notes = []
     for note in dict.fromkeys(raw_notes):
         k = raw_notes.count(note)
@@ -220,7 +308,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         num_clients=num_clients, pipeline=name, predicted_cost=cost,
         counts=G.counts(tuple(r), max(1, math.ceil(model_size / (N // 2)))),
         uses_global_model=tracer.uses_global_model, notes=notes, candidates=rows,
-        traced_depth=traced_depth)
+        traced_depth=traced_depth, value_bound=float(rule.value_bound), output_bound=bound,
+        range_levels=range_levels)
 
 
 # ------------------------------------------------------------------ BFV / BGV
@@ -250,7 +339,8 @@ def integer_cost(plan: IntegerPlan, ring_dim: int, depth: int, model_size: int) 
 
 
 def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for, context_depth,
-                     ring_dim, plaintext_bits, precision_bits, max_plaintext_bits=None):
+                     ring_dim, plaintext_bits, precision_bits, max_plaintext_bits=None, bounds=None,
+                     noise_budget_bits=None, pipeline=None):
     G = tracer.G
     for n in G.topo(roots):
         if G.op(n) == 'cheb':
@@ -262,27 +352,41 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
     precisions = [precision_bits] if precision_bits else (
         [rule.precision_bits] if rule.precision_bits else list(INTEGER_PRECISIONS))
     graphs = _candidates(G, roots, methods=('estrin', 'ps', 'horner'))
+    if pipeline is not None:
+        graphs = [g for g in graphs if g[0] == pipeline.split(' [')[0]] or graphs
 
     rows, best, smallest = [], None, None
     for bits in precisions:
+        options = []
         for name, r, info in graphs:
             for mode in ('exact', 'binary'):
                 label = f"{name} [{mode}, 2^-{bits}]"
                 try:
-                    plan = lower_integer(G, r, mode=mode, leaf_bits=bits, precision_bits=max(bits, 12),
-                                         value_bound=bound, model_size=model_size)
+                    plan = lower_integer(G, r, mode=mode, leaf_bits=bits, precision_bits=bits,
+                                         value_bound=bound, model_size=model_size, out_bounds=bounds)
                 except CompilationError as e:
                     rows.append(dict(pipeline=label, depth=0, ring=0, cost=float('inf'), feasible=False,
                                      reason=str(e)))
                     continue
                 tb = plaintext_bits if in_session else plan.t_bits()
-                C = plan.context_depth(tb, scheme)
+                # Before a session: the noise model's estimate (prepare() then
+                # verifies it on a real context). Inside one: the context's depth,
+                # if the products fit it and the noise stays within what was verified.
+                verified = in_session and noise_budget_bits is not None
+                C = context_depth if verified else plan.context_depth(tb, scheme)
                 if smallest is None or plan.t_bits() < smallest[0]:
                     smallest = (plan.t_bits(), bits)
                 row = dict(pipeline=label, depth=C, ring=0, cost=float('inf'), feasible=False)
                 rows.append(row)
                 if plan.t_bits() > cap:
                     row['reason'] = f"needs a {plan.t_bits()}-bit plaintext modulus, max {cap}"
+                    continue
+                if verified and plan.depth + (scheme == 'bgv') > context_depth:
+                    row['reason'] = f"needs depth {plan.depth + (scheme == 'bgv')}, context has {context_depth}"
+                    continue
+                if verified and plan.noise_bits > noise_budget_bits:
+                    row['reason'] = (f"{plan.noise_bits:.0f} bits of noise, the context was verified for "
+                                     f"{noise_budget_bits:.0f}")
                     continue
                 if in_session and C > context_depth:
                     row['reason'] = f"needs depth {C}, context has {context_depth}"
@@ -293,10 +397,16 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
                     row['reason'] = str(e)
                     continue
                 row.update(ring=N, cost=integer_cost(plan, N, context_depth or C, model_size), feasible=True)
-                if best is None or (row['cost'], C) < (best[0], best[1]):
-                    best = (row['cost'], C, N, tb, label, r, info, plan)
+                options.append((row['cost'], C, N, tb, label, r, info, plan))
+        best = _pick(options)
         if best is not None:
             break
+    if best is None and in_session:
+        other = [row['reason'] for row in rows if 'reason' in row and 'plaintext modulus' not in row['reason']]
+        if other:
+            raise CompilationError(f"This round's program does not fit the session's {scheme.upper()} context "
+                                   f"({other[0]}): its sample counts or plaintext metrics differ too much from "
+                                   f"those the context was sized for.")
     if best is None:
         need = f" (the smallest needs {smallest[0]} bits at precision 2^-{smallest[1]})" if smallest else ''
         raise CompilationError(
@@ -306,6 +416,9 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
     cost, C, N, tb, name, r, info, plan = best
     raw_notes = list(tracer.notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
                                       for p in info]
+    if plan.max_const_error > MAX_CONSTANT_ERROR:
+        raw_notes.append(f"WARNING: constants are rounded by up to {100 * plan.max_const_error:.2g}% to fit "
+                         f"the plaintext modulus; lower value_bound or use CKKS for exact weights.")
     notes = []
     for note in dict.fromkeys(raw_notes):
         k = raw_notes.count(note)
@@ -321,4 +434,4 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
         num_clients=num_clients, pipeline=name, predicted_cost=cost, counts=counts,
         uses_global_model=tracer.uses_global_model, notes=notes, candidates=rows,
         traced_depth=max(G.depth(x) for x in roots), scheme=scheme, plan=plan, plaintext_bits=tb,
-        value_bound=bound)
+        value_bound=bound, output_bound=max(bounds) if bounds else 0.0)

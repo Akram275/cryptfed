@@ -208,9 +208,12 @@ class CrypTFed:
         logger.info("Initializing federated session...")
         if self._is_compiled:
             # The FHE context must be sized for the rule before any key exists.
-            # Representative sample counts: the largest clients of a round.
+            # Sample counts of a demanding round: the largest clients (the
+            # largest total) with the smallest one (the smallest weight w / W,
+            # which needs the most precision under BFV/BGV).
             k = self._clients_per_round()
-            weights = sorted((float(c.weight) for c in self.clients), reverse=True)[:k]
+            counts = sorted((float(c.weight) for c in self.clients), reverse=True)
+            weights = counts[:k] if k >= len(counts) else counts[:k - 1] + [counts[-1]]
             self.server.prepare_compiled_aggregation(k, weights)
         self.server.init_session(self.clients)
         public_context = self.server.get_public_context()
