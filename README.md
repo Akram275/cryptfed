@@ -252,8 +252,11 @@ models, the global model, metrics declared `'encrypted'`) support `+`, `-`, `*`,
 division by plaintext numbers, `sum_slots`/`dot`/`norm_sq`/`mean`, polynomials
 (`poly`) and polynomial approximations of any function on a declared range
 (`approx`). `divide_at_decryption` divides the result by an encrypted scalar
-after decryption. Comparisons, branches on encrypted values and division by an
-encrypted value raise a `CompilationError` that says what to use instead.
+after decryption. `absolute`, `sign`, `minimum`, `maximum` and `clip` (also
+spelled `abs(x)`, `np.maximum(a, b)`, ...) compare encrypted values through
+polynomial circuits (CKKS only, see below). Branches on encrypted values, `<`
+and division by an encrypted value raise a `CompilationError` that says what to
+use instead.
 
 ```python
 import numpy as np
@@ -290,6 +293,18 @@ approximations are only valid inside their declared range: a robust rule needs
 a bound the clients cannot exceed. Client metrics are sent through payload mode
 (`use_payload_mode=True`, `custom_metrics_fn`,
 `add_payload_item_config(name, ..., encrypt=True)`).
+
+Comparisons are approximations valid on a domain, declared per call
+(`clip(delta, -tau, tau, domain=(-1, 1))`) or derived from `value_bound`. The
+compiler picks between two circuits for `|x|`: composite sign polynomials
+(Cheon, Kim and Kim, ASIACRYPT 2020), 3 levels per step, and a single Chebyshev
+interpolant, and reports the error and depth in `explain()`. At the default
+precision (an error of 1e-3 of the domain) one `|x|` costs about 16 levels and
+the ring dimension 65,536, so a clipping or coordinate-wise `minimum` rule fits
+without bootstrapping, but a chain of comparisons (the maximum of many clients,
+a median) does not yet. A value outside the domain gives a wrong result, so the
+domain must be a bound the clients cannot exceed. Comparisons need CKKS:
+BFV/BGV refuse them.
 
 Under BFV and BGV the same rule is evaluated exactly in fixed point. Inputs are
 rounded to multiples of 2^-16 (or coarser, see below), sample-count weights stay

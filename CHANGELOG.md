@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Comparisons in custom aggregation rules (CKKS): `absolute`, `sign`, `minimum`, `maximum` and `clip` in `cryptfed.compiler`, also reached through `abs(x)`, `np.abs`, `np.sign`, `np.maximum` and `np.minimum`. Each is lowered to a polynomial circuit valid on a declared domain (or one derived from `value_bound`), with a chosen precision: composite sign polynomials (Cheon, Kim, Kim) or a Chebyshev interpolant of `|x|`, both costed as candidates. `explain()` reports the circuit, its error and depth. No bootstrapping yet, so only shallow uses (one or two comparisons deep) fit a context.
+
 ## [0.2.0] - 2026-12-11
 
 This release breaks compatibility: the FHE graph API is replaced by `cryptfed.compiler` (see Removed).
