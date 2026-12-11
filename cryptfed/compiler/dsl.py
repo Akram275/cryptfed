@@ -32,6 +32,7 @@ needs CKKS.
 """
 import functools
 import inspect
+import math
 from numbers import Number
 from typing import Callable, Dict, List, Optional
 
@@ -52,6 +53,13 @@ _DIVIDE_MSG = ("FHE cannot divide by an encrypted value. Use divide_at_decryptio
                "with lo > 0 for an approximate inverse.")
 
 
+def _finite(v: float, what: str) -> float:
+    if not math.isfinite(v):
+        raise CompilationError(f"A {what} of the rule is {v}: check the plaintext part of the rule for a "
+                               f"division by zero or an overflow.")
+    return v
+
+
 class _Tracer:
     def __init__(self, model_size: int):
         self.G = Graph()
@@ -63,7 +71,6 @@ class _Tracer:
 class Encrypted:
     """A symbolic encrypted value: a model-sized vector or a scalar."""
     __slots__ = ('_t', 'node')
-    __array_ufunc__ = None  # numpy scalars defer to our reflected operators
 
     def __init__(self, tracer: _Tracer, node: int):
         self._t, self.node = tracer, node
@@ -83,12 +90,12 @@ class Encrypted:
             return other.node
         if isinstance(other, (bool, np.bool_)):
             raise CompilationError(_COMPARE_MSG)
-        if isinstance(other, (Number, np.number)):
-            return self._t.G.const(float(other))
-        if isinstance(other, np.ndarray):
-            if other.ndim == 0:
-                return self._t.G.const(float(other))
+        if isinstance(other, np.ndarray) and other.ndim > 0:
             raise CompilationError("Plaintext vectors are not supported yet: use Python numbers as constants.")
+        if isinstance(other, (Number, np.number, np.ndarray)):
+            if np.iscomplexobj(other):
+                raise CompilationError("Complex constants are not supported.")
+            return self._t.G.const(_finite(float(other), 'constant'))
         raise CompilationError(f"Cannot combine an encrypted value with {type(other).__name__}.")
 
     def _wrap(self, node):
@@ -115,6 +122,38 @@ class Encrypted:
 
     def __pos__(self):
         return self
+
+    # numpy: scalars and arrays combined with an encrypted value land here
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        out = kwargs.pop('out', None)
+        if method == '__call__' and (out is None or out == (None,)):
+            first = inputs[0] is self
+            other = inputs[1] if first and len(inputs) > 1 else inputs[0]
+            if ufunc is np.add:
+                return self.__add__(other)
+            if ufunc is np.multiply:
+                return self.__mul__(other)
+            if ufunc is np.subtract:
+                return self.__sub__(other) if first else self.__rsub__(other)
+            if ufunc in (np.true_divide, np.divide):
+                return self.__truediv__(other) if first else self.__rtruediv__(other)
+            if ufunc is np.negative:
+                return self.__neg__()
+            if ufunc is np.positive:
+                return self
+            if ufunc is np.power and first:
+                return self.__pow__(other)
+            if ufunc in (np.greater, np.greater_equal, np.less, np.less_equal, np.equal, np.not_equal,
+                         np.maximum, np.minimum, np.fmax, np.fmin, np.absolute, np.sign):
+                raise CompilationError(_COMPARE_MSG)
+        name = getattr(ufunc, '__name__', str(ufunc))
+        if method == 'reduce' and ufunc is np.add:
+            raise CompilationError("np.sum cannot sum the entries of an encrypted vector: use sum_slots(x), "
+                                   "mean(x), dot(a, b) or norm_sq(x). To add encrypted values together, "
+                                   "use Python's sum([...]).")
+        raise CompilationError(f"numpy's {name} cannot be applied to an encrypted value. Use "
+                               f"approx(np.{name}, x, domain=(lo, hi)) for a polynomial approximation, "
+                               f"or sum_slots / mean / dot / norm_sq for sums over the entries.")
 
     def __truediv__(self, o):
         if isinstance(o, Encrypted):
@@ -200,7 +239,9 @@ def poly(x: Encrypted, coeffs, domain=None) -> Encrypted:
     to let the compiler use the numerically robust Chebyshev evaluator."""
     _need(x, 'poly')
     G = x._t.G
-    coeffs = [float(c) for c in coeffs]
+    coeffs = [_finite(float(c), 'polynomial coefficient') for c in coeffs]
+    if not coeffs:
+        raise CompilationError("poly needs at least one coefficient.")
     acc = G.const(coeffs[-1])
     for c in reversed(coeffs[:-1]):
         acc = G.add(G.mul(acc, x.node), G.const(c))
@@ -226,8 +267,20 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
         raise CompilationError("domain must be (lo, hi) with lo < hi.")
     if not 1 <= degree <= 63:
         raise CompilationError("degree must be between 1 and 63.")
-    cheb = np.polynomial.chebyshev.Chebyshev.interpolate(fn, degree, domain=[lo, hi])
     grid = np.linspace(lo, hi, 2001)
+    try:
+        values = np.asarray(fn(grid), dtype=float)
+        if values.shape != grid.shape:
+            raise TypeError
+    except (TypeError, ValueError):
+        # Not numpy-vectorised (e.g. math.exp): apply it entry by entry.
+        fn = np.vectorize(fn, otypes=[float])
+        values = fn(grid)
+    if not np.all(np.isfinite(values)):
+        bad = float(grid[~np.isfinite(values)][0])
+        raise CompilationError(f"approx: the function is not finite at {bad:g}, inside domain=({lo:g}, {hi:g}). "
+                               f"Choose a domain where it is defined (e.g. lo > 0 for log or 1/t).")
+    cheb = np.polynomial.chebyshev.Chebyshev.interpolate(fn, degree, domain=[lo, hi])
     err = float(np.max(np.abs(cheb(grid) - fn(grid))))
     name = getattr(fn, '__name__', 'fn')
     x._t.notes.append(f"approx({name}) degree {degree} on [{lo:g}, {hi:g}]: max error {err:.2e}")
@@ -348,6 +401,9 @@ class Aggregation:
         if not isinstance(model, Encrypted):
             raise CompilationError(f"The rule must return the new encrypted global model, got "
                                    f"{type(model).__name__}.")
+        if tracer.G.is_const(model.node):
+            raise CompilationError(f"The rule's result is the constant {tracer.G.cval(model.node):g}: it does "
+                                   f"not depend on any encrypted input (e.g. every weight is 0).")
         if model.shape != 'vector':
             raise CompilationError("The rule returned a scalar; it must return a model-sized vector.")
         roots = (model.node,) if divisor is None else (model.node, divisor.node)
