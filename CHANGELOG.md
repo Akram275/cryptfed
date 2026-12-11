@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Packaging: wheels now include all subpackages; `openfhe` is declared; Python >= 3.9.
 - Custom aggregations (found by differential fuzzing against a NumPy reference and by whole sessions under every scheme):
   - BFV/BGV results could decrypt to garbage: the noise model mispredicted OpenFHE's noise budget (e.g. a slot sum followed by a product, and every threshold session). The setup now verifies the depth by running the rule on worst-case inputs in a throwaway context with the session's parameters and kind of keys, and a round may not exceed the verified noise.
-  - CKKS results could decrypt to garbage when values or added constants at the last level were too large (about 2^17 and 2^8); such programs get a spare level.
+  - CKKS results could decrypt to garbage when values (above about 2^16) or constants at the last level were too large, including a product by a constant (or the scale adjustment of an addition across levels) of a ciphertext that had a constant added earlier (garbage once the two constants multiply to more than about 2^8, whatever the result); such programs get a spare level.
   - The CKKS setup ignored the session's sample counts (a rule scaling by one client's count was sized a level short); BFV/BGV setups now also size for the smallest client of a round.
   - BFV/BGV weights over many clients were rounded by up to 10%; sample-count weights stay exact fractions (denominators up to 2^32) and other constants keep their significant bits. Rounding above 0.1% is reported.
   - Rules over about 1000 clients raised `RecursionError`; deep BFV/BGV rules raised `OverflowError` instead of being rejected.

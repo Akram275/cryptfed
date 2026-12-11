@@ -19,16 +19,23 @@ MAX_POWER_BASIS_DEGREE = 15
 SCHEMES = ('ckks', 'bfv', 'bgv')
 #: Input precisions tried for BFV/BGV, finest first.
 INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
-#: CKKS at the last level of a context (measured with CrypTFed's parameters,
-#: OpenFHE 1.5.1; beyond these limits decryption silently returns garbage):
-#:  * values must stay below about 2^17 (2^17 at depth 1 up to 2^21 at depth 12);
-#:    one spare level raises the limit to about 2^40;
-#:  * a plaintext constant added there must stay below 2^8 (2^44 one level
-#:    earlier), which also covers the constant term of a Chebyshev series.
-#: A program whose outputs can exceed 2^CKKS_LAST_LEVEL_BITS, or which adds a
-#: constant above 2^CKKS_CONST_ADD_BITS at its last level, gets a spare level.
+#: CKKS at the last level of a context: only the first 60-bit prime is left, at
+#: a scale of about 2^50, and results beyond a few limits decrypt to garbage
+#: without an error (measured with OpenFHE 1.5.1 and CrypTFed's parameters):
+#:  - values above about 2^16.6 (2^17 at depth 1 up to 2^21 at depth 12);
+#:  - plaintext constants above 2^8 added there (2^44 one level earlier),
+#:    Chebyshev constant terms included;
+#:  - a product by a plaintext constant c of a ciphertext to which a constant k
+#:    was added earlier, once |k * c| exceeds about 2^8.6, even when the result
+#:    itself is small (the constant's encoding wraps modulo 2^10); this
+#:    includes the scale adjustment (c ~ 1) OpenFHE applies to the shallower
+#:    operand of an addition between ciphertexts at different levels, and k
+#:    carries through products of two ciphertexts, scaled by the other one.
+#: One spare level raises the limits to about 2^40. A program that can cross
+#: one of these limits at its last level gets a spare level.
 CKKS_LAST_LEVEL_BITS = 16
 CKKS_CONST_ADD_BITS = 7
+CKKS_CONST_PRODUCT_BITS = 8
 CKKS_SPARE_LEVEL_BITS = 35
 #: Candidates predicted within this factor of the cheapest are treated as equally
 #: fast (the cost model's median error is ~14%), and the shallowest is chosen:
@@ -38,20 +45,66 @@ COST_TIE = 1.10
 MAX_CONSTANT_ERROR = 1e-3
 
 
-def _large_constant_at_last_level(G, roots, depth: int) -> bool:
-    """Does the graph add a plaintext constant above 2^CKKS_CONST_ADD_BITS to a
-    ciphertext at level `depth` (the last one)?"""
-    limit = 2.0 ** CKKS_CONST_ADD_BITS
+def _last_level_hazard(G, roots, depth: int, value_bound: float, model_size: int, domains=None) -> bool:
+    """Does the CKKS program cross one of the constant limits at its last level
+    `depth` (see CKKS_LAST_LEVEL_BITS)? Output values are checked separately,
+    on the graph as written, where the declared polynomial ranges apply.
+
+    load[n] bounds the part of n's value that comes from added plaintext
+    constants: it scales with constant products and, through a product of two
+    ciphertexts, with the other operand's range. domains: value ranges of
+    polynomial bases (passes.base_domains on the graph as written)."""
+    from .integer import intervals
+    add_limit = 2.0 ** CKKS_CONST_ADD_BITS
+    prod_limit = 2.0 ** CKKS_CONST_PRODUCT_BITS
+    iv = None
+    load = {}
     for n in G.topo(roots):
         op, args, attr = G.nodes[n]
-        if op == 'add' and G.enc(n):
+        if not G.enc(n):
+            continue
+        last = G.depth(n) >= depth
+        if op == 'var':
+            load[n] = 0.0
+        elif op == 'neg':
+            load[n] = load[args[0]]
+        elif op == 'sumslots':
+            load[n] = load[args[0]] * model_size
+        elif op == 'add':
             a, b = args
-            if G.is_const(a) or G.is_const(b):
-                c, x = (a, b) if G.is_const(a) else (b, a)
-                if abs(G.cval(c)) > limit and G.depth(x) >= depth:
+            if G.enc(a) and G.enc(b):
+                # OpenFHE brings the shallower operand to the deeper one's level
+                # by a product with a plaintext scale factor (about 1)
+                if last and any(G.depth(o) < G.depth(n) and load[o] > prod_limit for o in (a, b)):
                     return True
-        elif op == 'cheb' and G.depth(n) >= depth and max(abs(v) for v in attr[0]) > limit:
-            return True
+                load[n] = load[a] + load[b]
+            else:
+                c, x = (a, b) if G.is_const(a) else (b, a)
+                if last and abs(G.cval(c)) > add_limit:
+                    return True
+                load[n] = load[x] + abs(G.cval(c))
+        elif op == 'mul':
+            a, b = args
+            if G.enc(a) and G.enc(b):
+                if load[a] == 0.0 and load[b] == 0.0:
+                    load[n] = 0.0
+                else:
+                    if iv is None:
+                        iv = intervals(G, roots, value_bound, model_size, domains)
+                    mag = lambda o: max(abs(iv[o][0]), abs(iv[o][1]))
+                    load[n] = load[a] * mag(b) + load[b] * mag(a)
+            else:
+                c, x = (a, b) if G.is_const(a) else (b, a)
+                load[n] = load[x] * abs(G.cval(c))
+                if last and load[n] > prod_limit:
+                    return True
+        elif op == 'cheb':
+            coeffs = attr[0]
+            if last and max(abs(v) for v in coeffs) > add_limit:
+                return True
+            load[n] = sum(abs(v) for v in coeffs)
+        if not load[n] < float('inf'):
+            load[n] = float('inf')
     return False
 
 
@@ -161,7 +214,7 @@ class CompiledAggregation:
              f"{self.depth - self.plan.depth} for noise)" if self.plan is not None else
              f"  depth           : {self.depth} (as written: {self.traced_depth})"
              + (f" + {self.range_levels} spare level (CKKS range: outputs up to {self.output_bound:.3g}"
-                f" or a large constant at the last level)" if self.range_levels else '')),
+                f", or large constants at the last level)" if self.range_levels else '')),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
             + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else ''),
@@ -254,6 +307,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                                 context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits,
                                 bounds, noise_budget_bits, pipeline)
     ring_for_depth = ring_for_depth or default_ring_for_depth()
+    domains = passes.base_domains(G, roots)
     traced_depth = max(G.depth(r) for r in roots)
     bound = max(bounds)
     large_outputs = not bound <= 2.0 ** CKKS_LAST_LEVEL_BITS
@@ -269,7 +323,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         rows, options = [], []
         for name, r, info in _candidates(G, roots):
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _large_constant_at_last_level(G, r, D)))
+            spare = int(allow_spare and (large_outputs or _last_level_hazard(
+                G, r, D, rule.value_bound, model_size, domains)))
             unsafe = any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
             feasible = not unsafe and D + spare <= limit
             try:
@@ -289,7 +344,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         rows, best = search(False)
         if best is not None:
             extra_notes.append(f"WARNING: this round's program needs a spare level (outputs up to {bound:.3g}, "
-                               f"or a large constant added at the last level) that the context lacks; "
+                               f"or large constants at the last level) that the context lacks; "
                                f"the result may decrypt incorrectly.")
     if best is None:
         need = min(r['depth'] for r in rows if not r['unsafe'])

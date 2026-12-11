@@ -303,10 +303,13 @@ throwaway context with the session's parameters (and threshold keys under
 decrypts exactly with noise to spare.
 
 Under CKKS, `value_bound` decides whether the context needs a spare level: at
-its last level CKKS holds values below about 2^17 and added constants below
-2^8, and decrypts larger ones to garbage without an error. The compiler adds a
-level when the outputs can exceed that range or a large constant is added at
-the last level; `explain()` reports it.
+its last level CKKS holds values below about 2^16 and added constants below
+2^8, and a product by a constant there (including the scale adjustment of an
+addition between ciphertexts at different levels) goes wrong when the
+ciphertext had a constant added earlier and the two constants multiply to more
+than about 2^8. Beyond these limits it decrypts to garbage without an error.
+The compiler adds a level when a program can cross one of them; `explain()`
+reports it.
 
 ## Examples
 

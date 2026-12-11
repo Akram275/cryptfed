@@ -444,7 +444,7 @@ def aggregation(fn: Callable = None, *, metrics: Optional[Dict[str, str]] = None
     value_bound: every encrypted input (model weights, encrypted metrics) lies in
         [-value_bound, value_bound]. BFV/BGV size the plaintext modulus from it
         and encryption rejects larger values. CKKS uses it to decide whether
-        the outputs need a spare level (CKKS holds values below about 2^17 at
+        the outputs need a spare level (CKKS holds values below about 2^16 at
         the last level of a context).
 
     BFV/BGV only (exact fixed-point arithmetic):

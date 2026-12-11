@@ -135,6 +135,64 @@ def test_large_constant_at_the_last_level_decrypts_correctly():
     np.testing.assert_allclose(m.join_chunks(m.decrypt(out), 16), xs[0] * xs[1] + 1350.0, atol=1e-5)
 
 
+def test_constant_product_after_constant_addition_decrypts_correctly():
+    # (x + k) * c at the last level wraps modulo 2^10 once |k * c| > ~2^8.6,
+    # although the result (~900) is far inside the range CKKS holds there.
+    from cryptfed.fhe import CKKSManager
+    small = compile_aggregation(aggregation(
+        lambda r: (r.clients[0].model * r.clients[1].model + 0.1) * 2.0, value_bound=1.0), 2, 16, **RING)
+    assert small.range_levels == 0
+    rule = aggregation(lambda r: (r.clients[0].model * r.clients[1].model + 1.5) * 600.0, value_bound=1.0)
+    m = CKKSManager()
+    agg = CompiledAggregator(rule)
+    program = agg.prepare(2, 16, m)
+    assert program.range_levels == 1
+    m.generate_crypto_context_and_keys()
+    xs = [np.linspace(-1, 1, 16), np.linspace(1, -1, 16)]
+    models = [m.encrypt(m.split_vector(x), 'c') for x in xs]
+    out, _ = agg.run_round(models, [1.0, 1.0], ['a', 'b'], [{}, {}], None, 16, m)
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(out), 16), (xs[0] * xs[1] + 1.5) * 600.0, atol=1e-4)
+
+
+def test_addition_across_levels_after_a_large_constant_decrypts_correctly():
+    # Estrin evaluation of a polynomial with large coefficients: the last
+    # addition brings (x * 4635 - 1346) to the last level by a scale
+    # adjustment, which wrapped the constant (result off by 1024).
+    from cryptfed.fhe import CKKSManager
+
+    def rule(r):
+        x = r.clients[0].model
+        return (628.0 * x - 3494.0) * (x * x) * (x * x) + (7910.0 * x - 8830.0) * (x * x) + (4635.0 * x - 1346.0)
+    rule = aggregation(rule, value_bound=1.0)
+    m = CKKSManager()
+    agg = CompiledAggregator(rule)
+    program = agg.prepare(1, 64, m)
+    assert program.range_levels == 1
+    m.generate_crypto_context_and_keys()
+    x = np.linspace(-1, 1, 64)
+    out, _ = agg.run_round([m.encrypt(m.split_vector(x), 'c')], [1.0], ['a'], [{}], None, 64, m)
+    expected = (628 * x - 3494) * x ** 4 + (7910 * x - 8830) * x ** 2 + (4635 * x - 1346)
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(out), 64), expected, atol=1e-3)
+
+
+def test_constant_carried_through_a_ciphertext_product_decrypts_correctly():
+    # Estrin: (3133.696 x + 3618.368) * x^4 at depth 3 still carries the added
+    # 3618 when the last addition adjusts it to depth 4 (result off by 1024).
+    from cryptfed.fhe import CKKSManager
+    coeffs = [1.038, 11.974, 83.656, 381.848, 1226.0, 2615.488, 3618.368, 3133.696, 1547.52, 331.264]
+
+    rule = aggregation(lambda r: poly(r.clients[0].model, coeffs), value_bound=1.0)
+    m = CKKSManager()
+    agg = CompiledAggregator(rule)
+    program = agg.prepare(1, 512, m)
+    assert program.range_levels == 1, program.explain()
+    m.generate_crypto_context_and_keys()
+    x = np.linspace(-1, 1, 512)
+    out, _ = agg.run_round([m.encrypt(m.split_vector(x), 'c')], [1.0], ['a'], [{}], None, 512, m)
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(out), 512), np.polynomial.polynomial.polyval(x, coeffs),
+                               atol=1e-3)
+
+
 def test_ckks_setup_uses_the_session_sample_counts():
     # A product by one client's sample count costs a level; placeholder counts
     # of exactly 1 used to hide it and size the context one level short.
