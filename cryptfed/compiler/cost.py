@@ -50,6 +50,9 @@ def predict(G, roots, ring_dim, model_size, context_depth=None):
             total += k * op_cost('add', ring_dim, limbs)
             if any(x in pending for x in args):
                 pending.add(n)
+        elif op == 'barrier':
+            if args[0] in pending:
+                pending.add(n)
         elif op == 'sumslots':
             kin = chunks if G.shape(args[0]) == 'vec' else 1
             total += (kin - 1) * op_cost('add', ring_dim, limbs)

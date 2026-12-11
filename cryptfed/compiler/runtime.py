@@ -89,6 +89,8 @@ def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_c
                 acc = cc.EvalAdd(acc, c)
             stats['sums'] += 1
             val[n] = ('s', cc.EvalSum(acc, slot_count), False)
+        elif op == 'barrier':
+            val[n] = val[args[0]]
         elif op == 'cheb':
             v = relin_node(args[0])
             coeffs, lo, hi = attr

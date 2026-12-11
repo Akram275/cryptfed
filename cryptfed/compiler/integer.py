@@ -124,6 +124,14 @@ def intervals(G, roots, value_bound: float, model_size: int,
             # |T_k| <= 1 on the series' domain
             b = float(sum(abs(c) for c in attr[0]))
             r = (-b, b)
+        elif op == 'barrier':
+            r = iv[args[0]]
+        elif op in ('abs', 'sign'):
+            lo, hi = iv[args[0]]
+            if attr[0] is not None:
+                lo, hi = attr[0], attr[1]
+            m = abs(attr[3]) * (max(abs(lo), abs(hi)) if op == 'abs' else 1.0)
+            r = (0.0, m) if (op == 'abs' and attr[3] >= 0) else ((-m, 0.0) if op == 'abs' else (-m, m))
         else:
             raise CompilationError(f"Operation '{op}' cannot be evaluated by BFV/BGV.")
         for dom in (G.domains.get(n), domains.get(n)):

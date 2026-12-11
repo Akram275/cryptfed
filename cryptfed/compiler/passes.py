@@ -162,6 +162,9 @@ def fold(G, roots):
             # A constant factor goes into the series coefficients, for free.
             coeffs, lo, hi = attr
             r = G.cheb(emit(args[0], 1.0), [c * v for v in coeffs], lo, hi)
+        elif op == 'barrier':
+            # the constant stays outside: the barrier's range is declared for its own value
+            r = leaf_scale(G, G.barrier(emit(args[0], 1.0), *attr), c)
         else:
             r = leaf_scale(G, n, c)
         memo[key] = r

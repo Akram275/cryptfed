@@ -12,6 +12,11 @@ Node kinds
     mul      (a, b)               ct*ct consumes a level, so does ct*const unless const = +-1
     sumslots (a,)                 sum of all entries of a vector -> scalar (rotate-and-sum)
     cheb     (a,) + coeffs        OpenFHE Chebyshev series on [lo, hi]
+    barrier  (a,) + (lo, hi)      identity whose value lies in [lo, hi]; the polynomial
+                                  passes treat it as a new variable (see compare.py)
+    abs      (a,) + (lo, hi, precision, scale)   scale * |a|, before lowering
+    sign     (a,) + (lo, hi, precision, scale)   scale * sign(a), before lowering
+                                  (compare.lower replaces both by polynomials)
 
 Shapes: 'vec' is model-sized and split into ciphertext chunks when executed;
 'scal' is one ciphertext holding the same value in every slot.
@@ -115,6 +120,17 @@ class Graph:
     def cheb(self, a, coeffs, lo, hi):
         return self.mk('cheb', (a,), (tuple(float(c) for c in coeffs), float(lo), float(hi)))
 
+    def barrier(self, a, lo, hi):
+        n = self.mk('barrier', (a,), (float(lo), float(hi)))
+        self.domains[n] = (float(lo), float(hi))
+        return n
+
+    def compare(self, op, a, lo, hi, precision, scale=1.0):
+        """An abs or sign node (lowered to polynomials by compare.lower)."""
+        lo = None if lo is None else float(lo)
+        hi = None if hi is None else float(hi)
+        return self.mk(op, (a,), (lo, hi, float(precision), float(scale)))
+
     def rebuild(self, op, args, attr):
         if op == 'add':
             return self.add(*args)
@@ -124,6 +140,8 @@ class Graph:
             return self.neg(args[0])
         if op == 'sumslots':
             return self.sumslots(args[0])
+        if op == 'barrier':
+            return self.barrier(args[0], *attr)
         return self.mk(op, args, attr)
 
     def sum_list(self, terms):
@@ -175,8 +193,8 @@ class Graph:
                 z = True
             elif op in ('add',):
                 z = all(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
-            elif op == 'neg':
-                z = self.zero_padded(args[0])
+            elif op in ('neg', 'barrier', 'sign', 'abs'):
+                z = self.zero_padded(args[0])          # lowered to circuits that map 0 to 0
             elif op == 'mul':
                 z = any(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
             else:
@@ -190,7 +208,8 @@ class Graph:
             op, args, attr = self.nodes[n]
             if op in ('var', 'const'):
                 d = 0
-            elif op in ('add', 'neg', 'sumslots'):
+            elif op in ('add', 'neg', 'sumslots', 'barrier', 'abs', 'sign'):
+                # (abs and sign: placeholders until compare.lower replaces them)
                 d = max(self.depth(a) for a in args if self.enc(a)) if self.enc(n) else 0
             elif op == 'mul':
                 a, b = args
@@ -281,6 +300,12 @@ class Graph:
                 coeffs, lo, hi = attr
                 t = (2 * np.asarray(val[args[0]]) - (lo + hi)) / (hi - lo)
                 v = np.polynomial.chebyshev.chebval(t, coeffs)
+            elif op == 'barrier':
+                v = val[args[0]]
+            elif op == 'abs':                       # exact, before lowering
+                v = attr[3] * np.abs(val[args[0]])
+            elif op == 'sign':
+                v = attr[3] * np.sign(val[args[0]])
             val[n] = v
         if isinstance(root, tuple):
             return tuple(val[r] for r in root)
