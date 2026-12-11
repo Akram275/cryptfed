@@ -50,7 +50,7 @@ examples/
 
 ## Prerequisites
 
-- Python 3.9+
+- Linux x86_64, CPython 3.10 or 3.12 (see the main README)
 - TensorFlow 2.x
 - All CrypTFed dependencies (see main README)
 
