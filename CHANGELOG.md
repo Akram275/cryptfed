@@ -47,6 +47,7 @@ This release breaks compatibility: the FHE graph API is replaced by `cryptfed.co
 - BFV/BGV custom aggregations: exact fixed-point lowering (integer scales, exact sample-count fractions, plaintext modulus sized by interval analysis from `value_bound`, noise-aware depth, automatic input precision), single-key and threshold.
 - Integer managers: `configure_integer()`, `ring_dim_for()`, `decrypt_raw()`; every manager has `encrypt_scalar()` (a scalar in every slot), used for encrypted client metrics.
 - CKKS managers: `configure_ckks()` and `ring_dim_for_depth()`; decryption of raw ciphertexts.
+- Benchmark metrics for the FHE cost breakdown: `Encryption Time` (per client), `Decryption Time`, `Key Generation Time`, and per round `Round Aggregation Time` and `Round Time`.
 - MIT `LICENSE` file, a pytest suite (runs on Keras 3 + PyTorch when TensorFlow is unavailable), `CrypTFed.setup_session()`, and a server-side update hook for aggregators.
 
 ## [0.1.0] - 2025-10-28

@@ -104,3 +104,20 @@ def test_bandwidth_metric_is_the_serialized_ciphertext_size(test_data):
     one = m.encrypt(m.split_vector(np.zeros(5)), "x")[0]
     assert len(logged) == 2
     assert all(abs(v - len(openfhe.Serialize(one, openfhe.BINARY))) < 0.01 * v for v in logged)
+
+
+@pytest.mark.fhe
+@pytest.mark.parametrize("scheme,setting", [("ckks", "single_key"), ("threshold_bfv", "threshold")])
+def test_fhe_cost_breakdown_is_logged(test_data, scheme, setting):
+    # The FHE_COMPUTATION profile promised encryption and decryption times that
+    # were never logged.
+    orch = CrypTFed(model_fn=make_model, clients=make_clients(3), test_data=test_data, use_fhe=True,
+                    fhe_scheme=scheme, crypto_setting=setting, num_rounds=2)
+    orch.run()
+    df = orch.server.benchmark_manager.get_benchmark_data()
+    counts = df.groupby("metric").size()
+    assert counts["Key Generation Time"] == 1
+    assert counts["Encryption Time"] == 3 * 2
+    assert counts["Round Aggregation Time"] == 2 and counts["Round Time"] == 2
+    assert counts["Decryption Time"] >= 2
+    assert (df[df["metric"].str.endswith("Time")]["value"] >= 0).all()

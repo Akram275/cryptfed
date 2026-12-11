@@ -337,10 +337,13 @@ class FederatedClient:
             if self.state_machine:
                 self.state_machine.transition_to(ClientState.ENCRYPTING_UPDATE)
 
+            encryption_start = time.time()
             flat_local_weights = self._flatten_weights(local_weights)
             weight_chunks = self.encryption_service.split_vector(flat_local_weights)
 
             encrypted_chunks = self.encryption_service.encrypt(weight_chunks, self.client_id)
+            if bm:
+                bm.log_event(self.client_id, 'Encryption Time', time.time() - encryption_start, unit='seconds')
 
             # Track FHE bandwidth: the size of the serialized ciphertexts that
             # would be sent. (The previous estimate multiplied polynomial

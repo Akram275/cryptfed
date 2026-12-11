@@ -169,6 +169,7 @@ class CrypTFed:
         if clients_for_decryption is None:
             clients_for_decryption = self._decryption_parties()
 
+        decryption_start = time.time()
         if self.server.crypto_setting == "single_key":
             decrypted_padded_chunks = clients_for_decryption[0].decrypt_model_chunks(encrypted_model)
         else:
@@ -181,6 +182,11 @@ class CrypTFed:
 
         model_vec_len = sum(w.size for w in self.model_fn().get_weights())
         plaintext_result = self.server.fhe_manager.join_chunks(decrypted_padded_chunks, model_vec_len)
+        if self.server.benchmark_manager:
+            # Every decryption of a model: by one client (single key) or by all
+            # key holders and the share merge (threshold).
+            self.server.benchmark_manager.log_event('Decryption', 'Decryption Time', time.time() - decryption_start,
+                                                    unit='seconds')
 
         return plaintext_result / divisor
 
@@ -216,7 +222,13 @@ class CrypTFed:
             counts = sorted((float(c.weight) for c in self.clients), reverse=True)
             weights = counts[:k] if k >= len(counts) else counts[:k - 1] + [counts[-1]]
             self.server.prepare_compiled_aggregation(k, weights)
+        keygen_start = time.time()
         self.server.init_session(self.clients)
+        if self.server.benchmark_manager and self.server.use_fhe:
+            # Context and keys; in threshold mode the multiparty key generation
+            # rounds between the key holders.
+            self.server.benchmark_manager.log_event('Session', 'Key Generation Time', time.time() - keygen_start,
+                                                    unit='seconds')
         public_context = self.server.get_public_context()
 
         logger.info("Connecting clients to server...")
@@ -333,6 +345,7 @@ class CrypTFed:
                 
                 if self.server.benchmark_manager:
                     self.server.benchmark_manager.set_round(round_num)
+                round_start = time.time()
 
                 # --- Client Sampling ---
                 num_participating_clients = max(1, int(n_clients * self.client_sampling_proportion))
@@ -434,6 +447,14 @@ class CrypTFed:
                 self._apply_server_update(plaintext_vector)
 
                 end = time.time()
+                if self.server.benchmark_manager:
+                    # The same measure for every aggregator (each also logs its own).
+                    self.server.benchmark_manager.log_event('Server', 'Round Aggregation Time', end - start,
+                                                            unit='seconds')
+                    # Broadcast, local training, encryption and aggregation
+                    # (the test-set evaluation below is not part of a round).
+                    self.server.benchmark_manager.log_event('Session', 'Round Time', end - round_start,
+                                                            unit='seconds')
                 pbar.update(1)
                 pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Aggregation {end - start:.4f}s")
                 
