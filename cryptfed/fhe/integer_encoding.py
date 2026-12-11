@@ -91,6 +91,34 @@ class IntegerEncodingMixin:
                                  f"{key[1]}-bit plaintext modulus: {str(e).split(':')[-1].strip()}") from e
         return self._ring_cache[key]
 
+    def verify_noise(self, plan: Any, depth: int, plaintext_bits: int, value_bound: float,
+                     chunks: int = 1, margin_bits: int = 4) -> bool:
+        """Run a compiled integer plan once in a throwaway context with this
+        manager's parameters (depth, plaintext modulus, threshold settings) and
+        its own key, and check that it decrypts exactly with margin_bits of noise
+        to spare (see cryptfed.compiler.integer.check_noise). Single-key, so it
+        also works before the session's (threshold) keys exist."""
+        from ..compiler.integer import check_noise, plaintext_prime
+        try:
+            cc = GenCryptoContext(self._integer_params(int(depth), plaintext_prime(int(plaintext_bits))))
+        except RuntimeError:
+            return False
+        for feature in (PKESchemeFeature.PKE, PKESchemeFeature.KEYSWITCH, PKESchemeFeature.LEVELEDSHE):
+            cc.Enable(feature)
+        needs_sums = any(op[0] == 'sum' for op in plan.ops)
+        if needs_sums:
+            cc.Enable(PKESchemeFeature.ADVANCEDSHE)
+        public_key, decrypt = self._test_keys(cc, needs_sums)
+        return check_noise(plan, cc, public_key, decrypt, value_bound, chunks=chunks, margin_bits=margin_bits)
+
+    def _test_keys(self, cc: Any, sum_keys: bool):
+        """Throwaway keys of the session's kind: (public key, decrypt function)."""
+        keys = cc.KeyGen()
+        cc.EvalMultKeyGen(keys.secretKey)
+        if sum_keys:
+            cc.EvalSumKeyGen(keys.secretKey)
+        return keys.publicKey, lambda ct: cc.Decrypt(keys.secretKey, ct)
+
     def _make_context(self):
         self.cc = GenCryptoContext(self._integer_params())
         self.slot_count = self.cc.GetRingDimension()
@@ -202,6 +230,38 @@ class ThresholdIntegerManager(IntegerEncodingMixin):
         if not self.joint_public_key:
             raise RuntimeError("Joint public key not generated.")
         return self.joint_public_key
+
+    def _test_keys(self, cc: Any, sum_keys: bool):
+        """Throwaway threshold keys, generated as ThresholdChannel does (the joint
+        key and its evaluation keys carry more noise than a single key's), and
+        decryption by fusing every party's share."""
+        cc.Enable(PKESchemeFeature.MULTIPARTY)
+        parties = [cc.KeyGen()]
+        for _ in range(max(2, int(self.threshold)) - 1):
+            parties.append(cc.MultipartyKeyGen(parties[-1].publicKey))
+        joint_tag = parties[-1].publicKey.GetKeyTag()
+        switch = cc.KeySwitchGen(parties[0].secretKey, parties[0].secretKey)
+        for kp in parties[1:]:
+            share = cc.MultiKeySwitchGen(kp.secretKey, kp.secretKey, switch)
+            switch = cc.MultiAddEvalKeys(switch, share, kp.publicKey.GetKeyTag())
+        relin = None
+        for kp in parties:
+            part = cc.MultiMultEvalKey(kp.secretKey, switch, joint_tag)
+            relin = part if relin is None else cc.MultiAddEvalMultKeys(relin, part, relin.GetKeyTag())
+        cc.InsertEvalMultKey([relin])
+        if sum_keys:
+            cc.EvalSumKeyGen(parties[0].secretKey)
+            sums = cc.GetEvalSumKeyMap(parties[0].secretKey.GetKeyTag())
+            for kp in parties[1:]:
+                share = cc.MultiEvalSumKeyGen(kp.secretKey, sums, kp.publicKey.GetKeyTag())
+                sums = cc.MultiAddEvalSumKeys(sums, share, kp.publicKey.GetKeyTag())
+            cc.InsertEvalSumKey(sums)
+
+        def decrypt(ct):
+            shares = [cc.MultipartyDecryptLead([ct], parties[0].secretKey)[0]]
+            shares += [cc.MultipartyDecryptMain([ct], kp.secretKey)[0] for kp in parties[1:]]
+            return cc.MultipartyDecryptFusion(shares)
+        return parties[-1].publicKey, decrypt
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
         return self._decode(self.cc.MultipartyDecryptFusion(decryption_shares))

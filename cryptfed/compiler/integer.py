@@ -330,6 +330,75 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
         counts=counts)
 
 
+# ------------------------------------------------------------------ noise check
+def check_noise(plan: IntegerPlan, cc: Any, public_key: Any, decrypt: Any, value_bound: float,
+                chunks: int = 1, margin_bits: int = 4, seed: int = 0) -> bool:
+    """Does `plan` decrypt exactly in this context, with margin_bits to spare?
+
+    How much noise BFV/BGV tolerate depends on the moduli OpenFHE picks for a
+    given depth and plaintext modulus, which no simple formula follows (measured:
+    after one product the slack is 21 bits at t = 2^30 but 11 at t = 2^40, and a
+    slot sum costs 11 to 38 bits). So the plan is run once, in a context with the
+    session's parameters and a throwaway key: every input at +-value_bound with
+    random signs (the largest messages), vectors in `chunks` ciphertexts. The
+    outputs must decrypt to the exact result even after a further multiplication
+    by 2^margin_bits, i.e. with that many bits of noise to spare.
+
+    decrypt(ciphertext) returns the decrypted plaintext (with the session's kind
+    of keys: a single key, or threshold shares fused).
+    """
+    t = cc.GetPlaintextModulus()
+    N = cc.GetRingDimension()
+    rng = np.random.default_rng(seed)
+    M = max(1, int(round(value_bound * (1 << plan.leaf_bits))))
+
+    def centred(v):
+        v %= t
+        return v - t if v > t // 2 else v
+
+    ints, bindings = {}, {}
+    for kind, _, name, shape in plan.ops:
+        if kind != 'in' or name in ints:
+            continue
+        if shape == 'vec':
+            x = rng.choice([-M, M], size=chunks * N)
+            ints[name] = x
+            bindings[name] = [cc.Encrypt(public_key, cc.MakePackedPlaintext(x[i * N:(i + 1) * N].tolist()))
+                              for i in range(chunks)]
+        else:
+            v = int(rng.choice([-M, M]))
+            ints[name] = v
+            bindings[name] = cc.Encrypt(public_key, cc.MakePackedPlaintext([v] * N))
+    try:
+        outputs, _ = execute_integer(plan, bindings, cc, N)
+    except RuntimeError:
+        return False
+    expected = plan.eval_int(ints)
+
+    def boosted(ct):
+        # times 2^margin_bits by doubling: noise grows like a constant product's,
+        # but no level is needed (BGV would mod-reduce a plaintext product)
+        for _ in range(margin_bits):
+            ct = cc.EvalAdd(ct, ct)
+        return ct
+
+    for out, exp in zip(outputs, expected):
+        cts = out if isinstance(out, list) else [out]
+        exp = np.broadcast_to(np.asarray(exp, dtype=object), (len(cts) * N,))
+        for i, ct in enumerate(cts):
+            for factor, ctx in ((1, ct), (1 << margin_bits, boosted(ct))):
+                try:
+                    pt = decrypt(ctx)
+                except RuntimeError:
+                    return False
+                pt.SetLength(N)
+                got = pt.GetPackedValue()
+                want = exp[i * N:(i + 1) * N]
+                if any(centred(int(g) - int(w) * factor) != 0 for g, w in zip(got, want)):
+                    return False
+    return True
+
+
 # ------------------------------------------------------------------ runtime
 def execute_integer(plan: IntegerPlan, bindings: Dict[str, Any], cc: Any, slot_count: int):
     """Run the plan with an OpenFHE BFV/BGV context. Vector inputs are lists of
