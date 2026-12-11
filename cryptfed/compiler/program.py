@@ -53,6 +53,9 @@ CKKS_SPARE_LEVEL_BITS = 35
 COST_TIE = 1.10
 #: Shallowest context tried with refreshes (it leaves 8 - 4 = 4 levels between them)
 REFRESH_MIN_DEPTH = 8
+#: Candidates whose refresh placement is tried at every context depth (the
+#: others only at one, to rank them)
+REFRESH_SWEEP = 2
 #: BFV/BGV: constants rounded by more than this (relative) are reported as a warning.
 MAX_CONSTANT_ERROR = 1e-3
 
@@ -478,18 +481,41 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
             if feasible:
                 options.append((cost, C, N, name, r, info, C - D, cmp_notes, C if ctx else 0))
 
+        seen, deep = set(), []
         for name, r, info, unstable, cmp_notes in candidates:
+            if tuple(r) in seen:
+                continue                # the same graph, reached by another pipeline
+            seen.add(tuple(r))
             D = max(G.depth(x) for x in r)
             unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
                       or sum(p['method'] == 'cheb' for p in info) < unstable)
             consider(name, r, info, unsafe, cmp_notes)
             if refresh and not unsafe:
-                for ctx in refresh_depths:
-                    if D + 1 <= ctx:
-                        continue        # fits without refreshing (spare level included)
-                    r2 = passes.place_refresh(G, r, ctx)
-                    if r2 is not None:
-                        consider(f"{name} +refresh@{ctx}", r2, info, unsafe, cmp_notes, ctx)
+                deep.append((name, r, info, cmp_notes, D))
+
+        def with_refresh(cand, depths):
+            name, r, info, cmp_notes, D = cand
+            for ctx in depths:
+                if D + 1 <= ctx:
+                    continue            # fits without refreshing (spare level included)
+                r2 = passes.place_refresh(G, r, ctx)
+                if r2 is not None:
+                    consider(f"{name} +refresh@{ctx}", r2, info, False, cmp_notes, ctx)
+
+        if len(refresh_depths) == 1 or len(deep) <= REFRESH_SWEEP:
+            for cand in deep:
+                with_refresh(cand, refresh_depths)
+        else:
+            # Graphs with comparisons have thousands of nodes: rank every
+            # candidate at one context depth, then sweep the depths for the best.
+            probe = refresh_depths[len(refresh_depths) // 3]
+            ranked = []
+            for cand in deep:
+                before = len(options)
+                with_refresh(cand, [probe])
+                ranked.append((min((o[0] for o in options[before:]), default=float('inf')), len(ranked)))
+            for _, i in sorted(ranked)[:REFRESH_SWEEP]:
+                with_refresh(deep[i], [d for d in refresh_depths if d != probe])
         return rows, _pick(options)
 
     rows, best = search(True)

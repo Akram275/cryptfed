@@ -74,8 +74,47 @@ class Powers:
 
 
 def _key(G, n, chunks=8):
-    c = G.counts(n, chunks)
-    return (G.depth(n), c['ctct'], c['ptct'])
+    """Ranking of alternative subgraphs: depth, then ciphertext products, then
+    constant products. The products are counted over the subgraph as a tree
+    (a shared subexpression counts once per use), memoised per node: exact
+    counts need a traversal per candidate, quadratic on graphs with thousands
+    of nodes (order statistics), and the ranking rarely differs."""
+    memo = G.__dict__.setdefault('_tree_counts', {})
+
+    def tc(m):
+        r = memo.get(m)
+        if r is None:
+            stack = [m]
+            while stack:                    # iterative: graphs can be deep
+                x = stack[-1]
+                pend = [a for a in G.args(x) if G.enc(a) and a not in memo]
+                if pend:
+                    stack.extend(pend)
+                    continue
+                stack.pop()
+                if x in memo:
+                    continue
+                op, args = G.op(x), G.args(x)
+                cc = cp = 0
+                for a in args:
+                    if G.enc(a):
+                        cc += memo[a][0]
+                        cp += memo[a][1]
+                k = chunks if G.shape(x) == 'vec' else 1
+                if op == 'mul' and G.enc(x):
+                    a, b = args
+                    if G.enc(a) and G.enc(b):
+                        cc += k
+                    elif abs(G.cval(a if G.is_const(a) else b)) != 1.0:
+                        cp += k
+                memo[x] = (cc, cp)
+            r = memo[m]
+        return r
+
+    if not G.enc(n):
+        return (0, 0, 0)
+    c = tc(n)
+    return (G.depth(n), c[0], c[1])
 
 
 # ------------------------------------------------------------------ sums
