@@ -51,6 +51,8 @@ CKKS_SPARE_LEVEL_BITS = 35
 #: fast (the cost model's median error is ~14%), and the shallowest is chosen:
 #: the context depth also sizes every ciphertext the clients encrypt and upload.
 COST_TIE = 1.10
+#: Shallowest context tried with refreshes (it leaves 8 - 4 = 4 levels between them)
+REFRESH_MIN_DEPTH = 8
 #: BFV/BGV: constants rounded by more than this (relative) are reported as a warning.
 MAX_CONSTANT_ERROR = 1e-3
 
@@ -170,6 +172,8 @@ def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[
             load[n] = sum(abs(v) for v in coeffs)
         elif op == 'barrier':
             load[n] = load[args[0]]
+        elif op == 'refresh':
+            load[n] = 0.0                   # encrypted afresh: no constant left in the encoding
         if not load[n] < float('inf'):
             load[n] = float('inf')
         # The limits above are those measured; the same wrap shows up in other
@@ -228,11 +232,16 @@ class CompiledAggregation:
     value_bound: float = 0.0                # bound on every encrypted input (BFV/BGV: enforced)
     output_bound: float = 0.0               # bound on |every output| implied by value_bound
     range_levels: int = 0                   # CKKS: spare level for large values at the last level
+    refresh_depth: int = 0                  # CKKS: context depth the refreshes were placed for
 
     @property
     def context_depth(self) -> int:
         """Multiplicative depth of the context the program needs."""
-        return self.depth + self.range_levels
+        return max(self.depth + self.range_levels, self.refresh_depth)
+
+    @property
+    def needs_refresh(self) -> bool:
+        return self.counts.get('refresh', 0) > 0
 
     @property
     def precision_bits(self) -> int:
@@ -270,12 +279,15 @@ class CompiledAggregation:
     def leaf_names(self) -> List[str]:
         return sorted({self.graph.attr(n)[0] for n in self.graph.topo(self.roots) if self.graph.op(n) == 'var'})
 
-    def run_encrypted(self, cc: Any, slot_count: int, bindings: Dict[str, Any]):
-        """Evaluate with OpenFHE. Returns (model_chunks, divisor_ciphertext_or_None, stats)."""
+    def run_encrypted(self, cc: Any, slot_count: int, bindings: Dict[str, Any], refresh=None):
+        """Evaluate with OpenFHE. Returns (model_chunks, divisor_ciphertext_or_None, stats).
+
+        refresh: ciphertexts -> refreshed ciphertexts (threshold CKKS, see
+        ThresholdChannel.refresh), needed when needs_refresh."""
         if self.plan is not None:
             outputs, stats = execute_integer(self.plan, bindings, cc, slot_count)
         else:
-            outputs, stats = execute(self.graph, self.roots, bindings, cc, slot_count)
+            outputs, stats = execute(self.graph, self.roots, bindings, cc, slot_count, refresh=refresh)
         model = outputs[0] if isinstance(outputs[0], list) else [outputs[0]]
         return model, (outputs[1] if self.has_divisor else None), stats
 
@@ -293,11 +305,14 @@ class CompiledAggregation:
             (f"  depth           : {self.depth} ({self.plan.depth} from ciphertext products, "
              f"{self.depth - self.plan.depth} for noise)" if self.plan is not None else
              f"  depth           : {self.depth} (as written: {self.traced_depth})"
+             + (f", context depth {self.refresh_depth} with refreshes" if self.refresh_depth else '')
              + (f" + {self.range_levels} spare level (CKKS range: outputs up to {self.output_bound:.3g}"
                 f", or large constants at the last level)" if self.range_levels else '')),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
-            + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else ''),
+            + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else '')
+            + (f", {c['refresh']} refreshes in {c['refresh_rounds']} rounds with the key holders"
+               if c.get('refresh') else ''),
             f"  predicted cost  : {self.predicted_cost / 1000:.2f} (relative, ~seconds on 8 cores)",
         ]
         if self.plan is not None:
@@ -346,7 +361,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                         precision_bits: Optional[int] = None,
                         max_plaintext_bits: Optional[int] = None,
                         noise_budget_bits: Optional[float] = None,
-                        pipeline: Optional[str] = None) -> CompiledAggregation:
+                        pipeline: Optional[str] = None, refresh: bool = False) -> CompiledAggregation:
     """Trace `rule` for `num_clients` clients and pick the cheapest optimised graph.
 
     scheme: 'ckks' (approximate arithmetic, polynomials, any depth) or 'bfv' /
@@ -364,6 +379,11 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
 
     ring_for_depth: depth -> ring dimension for CKKS, (depth, plaintext_bits) ->
     ring dimension for BFV/BGV. The default asks OpenFHE.
+
+    refresh (CKKS): the key holders can refresh ciphertexts interactively
+    (threshold CKKS). Candidates may then run in a context shallower than their
+    depth, with refreshes placed by passes.place_refresh, and are costed
+    against the ones that need no refresh.
     """
     if not isinstance(rule, Aggregation):
         raise TypeError("rule must be an Aggregation (decorate the function with @aggregation).")
@@ -423,29 +443,53 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
             candidates.append((prefix + name, r, info, unstable, cmp_notes))
     cache = {}
 
-    def bounds():
-        # A node's range does not depend on the candidate: compute them once.
+    def bounds(roots=None):
+        # A node's range does not depend on the candidate: compute them once
+        # (and for the nodes a refresh placement adds, when first needed).
         if not cache:
             every = tuple(dict.fromkeys(x for _, r, _, _, _ in candidates for x in r))
             cache.update(_node_bounds(G, every, rule.value_bound, model_size, domains))
+        if roots is not None and any(x not in cache for x in roots):
+            cache.update(_node_bounds(G, tuple(roots), rule.value_bound, model_size, domains))
         return cache
+
+    if context_depth is not None:
+        refresh_depths = [context_depth]
+    else:
+        refresh_depths = sorted(set(range(REFRESH_MIN_DEPTH, max_depth + 1, 2)) | {max_depth})
 
     def search(allow_spare):
         rows, options = [], []
-        for name, r, info, unstable, cmp_notes in candidates:
+
+        def consider(name, r, info, unsafe, cmp_notes, ctx=None):
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, bounds)))
-            unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
-                      or sum(p['method'] == 'cheb' for p in info) < unstable)
-            feasible = not unsafe and D + spare <= limit
+            spare = int(allow_spare and (large_outputs or _last_level_hazard(
+                G, r, D, model_size, lambda: bounds(r))))
+            C = max(D + spare, ctx or 0)
+            feasible = not unsafe and C <= limit
             try:
-                N = ring_dim or ring_for_depth(max(D + spare, 1))
-                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else D + spare)
+                if not feasible and ring_dim is None:
+                    raise ValueError    # (rings of very deep contexts are slow to look up)
+                N = ring_dim or ring_for_depth(max(C, 1))
+                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else C)
             except ValueError:
                 N, cost, feasible = 0, float('inf'), False
             rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
             if feasible:
-                options.append((cost, D + spare, N, name, r, info, spare, cmp_notes))
+                options.append((cost, C, N, name, r, info, C - D, cmp_notes, C if ctx else 0))
+
+        for name, r, info, unstable, cmp_notes in candidates:
+            D = max(G.depth(x) for x in r)
+            unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
+                      or sum(p['method'] == 'cheb' for p in info) < unstable)
+            consider(name, r, info, unsafe, cmp_notes)
+            if refresh and not unsafe:
+                for ctx in refresh_depths:
+                    if D + 1 <= ctx:
+                        continue        # fits without refreshing (spare level included)
+                    r2 = passes.place_refresh(G, r, ctx)
+                    if r2 is not None:
+                        consider(f"{name} +refresh@{ctx}", r2, info, unsafe, cmp_notes, ctx)
         return rows, _pick(options)
 
     rows, best = search(True)
@@ -464,12 +508,18 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         if need is None:
             raise CompilationError("Every evaluation of the rule's polynomials is numerically unstable under "
                                    "CKKS: declare a domain for them (poly(..., domain=...) or approx).")
+        hint = '' if refresh else (" Threshold CKKS (fhe_scheme='threshold_ckks') can refresh ciphertexts "
+                                   "with the key holders and run deeper rules.")
         raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
-                               f"{limit} available.")
-    cost, _, N, name, r, info, range_levels, cmp_notes = best
+                               f"{limit} available.{hint}")
+    cost, _, N, name, r, info, range_levels, cmp_notes, refresh_depth = best
     D = max(G.depth(x) for x in r)
     raw_notes = list(tracer.notes) + list(cmp_notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
                                       for p in info] + extra_notes
+    if refresh_depth:
+        raw_notes.append(f"context depth {refresh_depth}: values are refreshed with the key holders "
+                         f"when {passes.REFRESH_SPARE_LEVELS} levels are left; each refresh adds an "
+                         f"absolute error of about 2e-6")
     notes = []
     for note in dict.fromkeys(raw_notes):
         k = raw_notes.count(note)
@@ -480,7 +530,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         counts=G.counts(tuple(r), max(1, math.ceil(model_size / (N // 2)))),
         uses_global_model=tracer.uses_global_model, notes=notes, candidates=rows,
         traced_depth=traced_depth, value_bound=float(rule.value_bound), output_bound=bound,
-        range_levels=range_levels)
+        range_levels=range_levels if not refresh_depth else 0, refresh_depth=refresh_depth)
 
 
 # ------------------------------------------------------------------ BFV / BGV

@@ -64,7 +64,8 @@ class CompiledAggregator(BaseAggregator):
         from ..compiler import CompilationError, compile_aggregation
         from ..compiler.integer import MAX_T_BITS
         if fhe_manager is None:
-            program = compile_aggregation(self.rule, num_clients, model_size, weights=weights)
+            # (in plaintext the depth does not matter: refreshes are free)
+            program = compile_aggregation(self.rule, num_clients, model_size, weights=weights, refresh=True)
         elif hasattr(fhe_manager, 'configure_integer'):
             scheme = fhe_manager.SCHEME
             compile_setup = functools.partial(compile_aggregation, self.rule, num_clients, model_size,
@@ -84,7 +85,8 @@ class CompiledAggregator(BaseAggregator):
         else:
             fhe_manager.configure_ckks(mult_depth=1, ring_dim=None)
             program = compile_aggregation(self.rule, num_clients, model_size, weights=weights,
-                                          ring_for_depth=fhe_manager.ring_dim_for_depth)
+                                          ring_for_depth=fhe_manager.ring_dim_for_depth,
+                                          refresh=self._can_refresh(fhe_manager))
             fhe_manager.configure_ckks(mult_depth=max(1, program.context_depth), ring_dim=None)
         self.setup_program = program
         logging.getLogger(__name__).info("Compiled custom aggregation:\n" + program.explain())
@@ -93,6 +95,12 @@ class CompiledAggregator(BaseAggregator):
                 self._warned.add(note)
                 logging.getLogger(__name__).warning(f"Custom aggregation '{self.rule.name}': {note[9:]}")
         return program
+
+    @staticmethod
+    def _can_refresh(fhe_manager) -> bool:
+        """Threshold CKKS: the key holders can refresh ciphertexts interactively."""
+        from ..fhe.threshold_ckks_manager import ThresholdCKKSManager
+        return isinstance(fhe_manager, ThresholdCKKSManager)
 
     def _verified_integer_context(self, program, model_size, fhe_manager):
         """(depth, plaintext_bits, margin_bits): the smallest depth at which the
@@ -133,7 +141,7 @@ class CompiledAggregator(BaseAggregator):
     # ------------------------------------------------------------ rounds
     def run_round(self, models: List[Any], weights: List[float], client_ids: List[str],
                   metrics: List[Dict[str, Any]], global_model: Any, model_size: int,
-                  fhe_manager: Any = None):
+                  fhe_manager: Any = None, refresh: Any = None):
         """Compile for this round and evaluate.
 
         models: per client, a list of ciphertext chunks (FHE) or a flat vector.
@@ -144,6 +152,8 @@ class CompiledAggregator(BaseAggregator):
         FHE, a vector and a float in plaintext mode; divisor is None if the rule
         does not use divide_at_decryption. Under BFV/BGV the decrypted outputs
         still carry fixed-point scales: see CompiledAggregation.output_divisors.
+        refresh: threshold CKKS, ciphertexts -> refreshed ciphertexts (one round
+            with the key holders, see ThresholdChannel.refresh).
         """
         from ..compiler import compile_aggregation
         plain_values = [{k: float(v) for k, v in m.items() if self.metrics.get(k) == 'plain'} for m in metrics]
@@ -159,10 +169,11 @@ class CompiledAggregator(BaseAggregator):
             program = compile_aggregation(
                 self.rule, len(models), model_size, weights=weights, client_ids=client_ids,
                 metric_values=plain_values, context_depth=fhe_manager.mult_depth,
-                ring_dim=fhe_manager.cc.GetRingDimension())
+                ring_dim=fhe_manager.cc.GetRingDimension(),
+                refresh=refresh is not None and self._can_refresh(fhe_manager))
         else:
             program = compile_aggregation(self.rule, len(models), model_size, weights=weights,
-                                          client_ids=client_ids, metric_values=plain_values)
+                                          client_ids=client_ids, metric_values=plain_values, refresh=True)
         compile_time = time.time() - start
         self.last_program = program
         for note in program.notes:
@@ -182,7 +193,8 @@ class CompiledAggregator(BaseAggregator):
 
         start = time.time()
         if fhe_manager is not None:
-            model, divisor, stats = program.run_encrypted(fhe_manager.cc, fhe_manager.slot_count, bindings)
+            model, divisor, stats = program.run_encrypted(fhe_manager.cc, fhe_manager.slot_count, bindings,
+                                                          refresh=refresh)
         else:
             model, divisor = program.run_plain(bindings)
             stats = {}
@@ -192,4 +204,6 @@ class CompiledAggregator(BaseAggregator):
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Aggregation Compile Time', compile_time)
             self.benchmark_manager.log_event('Server', 'Compiled Aggregation Time', eval_time)
+            if stats.get('refresh'):
+                self.benchmark_manager.log_event('Server', 'Refresh Time', stats['refresh_seconds'])
         return model, divisor

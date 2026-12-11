@@ -301,9 +301,13 @@ class FederatedServer:
             if self.state_machine.current_state == ServerState.RECEIVING_UPDATES:
                 self.state_machine.transition_to(ServerState.AGGREGATING_UPDATES)
 
+        refresh = None
+        if self.use_fhe and self.threshold_channel is not None and self.key_holders:
+            channel, holders, manager = self.threshold_channel, list(self.key_holders), self.fhe_manager
+            refresh = lambda cts: channel.refresh(holders, cts, manager.joint_public_key)
         model, divisor = self.aggregator.run_round(
             models, weights, client_ids, metrics, global_model, self.model_size,
-            self.fhe_manager if self.use_fhe else None)
+            self.fhe_manager if self.use_fhe else None, refresh=refresh)
 
         if self.use_fhe:
             model_divisor, factor = self.aggregator.last_program.output_divisors(
