@@ -12,10 +12,11 @@ variants with Spearman 0.81 against measured times and picked the fastest one.
 import math
 
 WEIGHTS = dict(ctct=0.21, relin=2.3, ptct=0.08, add=0.13, rot=2.7,
-               # interactive refresh of one ciphertext (threshold CKKS): the
-               # server's share of the work plus one key holder's (they work in
-               # parallel), on the context's full limbs
-               refresh=2.2)
+               # interactive refresh of one ciphertext (threshold CKKS) with 3
+               # key holders, on the context's full limbs, as CrypTFed runs it
+               # (the key holders one after the other): 0.115 s at N = 2^15 and
+               # 9 limbs, 0.47 s at N = 2^16 and 25 limbs
+               refresh=5.0)
 #: fixed cost of one refresh round (a round trip with the key holders), ms
 REFRESH_ROUND_MS = 50.0
 
