@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from cryptfed.aggregators.compiled_aggregator import CompiledAggregator
-from cryptfed.compiler import (CompilationError, aggregation, approx, compile_aggregation, mean, norm_sq, poly,
-                               sum_slots)
+from cryptfed.compiler import (CompilationError, aggregation, approx, compile_aggregation, divide_at_decryption,
+                               mean, norm_sq, poly, sum_slots)
 
 RING = dict(ring_for_depth=lambda d: 16384)
 
@@ -191,6 +191,45 @@ def test_constant_carried_through_a_ciphertext_product_decrypts_correctly():
     out, _ = agg.run_round([m.encrypt(m.split_vector(x), 'c')], [1.0], ['a'], [{}], None, 512, m)
     np.testing.assert_allclose(m.join_chunks(m.decrypt(out), 512), np.polynomial.polynomial.polyval(x, coeffs),
                                atol=1e-3)
+
+
+def test_product_with_a_constant_shifted_weight_decrypts_correctly():
+    # weight * (4 - loss) carries an added constant into its product with the
+    # model, one level deeper: without a spare level the worst case (outputs
+    # ~6e4, inside the plain value range) decrypted to garbage.
+    from cryptfed.fhe import CKKSManager
+    rule = aggregation(lambda r: divide_at_decryption(
+        sum(c.weight * (4.0 - c.metric('loss')) * c.model for c in r.clients),
+        sum(c.weight * (4.0 - c.metric('loss')) for c in r.clients)),
+        metrics={'loss': 'encrypted'}, value_bound=4.0)
+    n, size = 8, 64
+    weights = [100.0 + 37 * i for i in range(n)]
+    m = CKKSManager()
+    agg = CompiledAggregator(rule)
+    program = agg.prepare(n, size, m, weights=weights)
+    assert program.range_levels == 1
+    m.generate_crypto_context_and_keys()
+    rng = np.random.default_rng(0)
+    xs = [rng.choice([-4.0, 4.0], size) for _ in range(n)]
+    models = [m.encrypt(m.split_vector(x), 'c') for x in xs]
+    metrics = [{'loss': m.encrypt_scalar(-4.0, 'c')} for _ in range(n)]
+    out, div = agg.run_round(models, weights, [f'c{i}' for i in range(n)], metrics, None, size, m)
+    w = np.array(weights) * 8.0
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(out), size), sum(wi * x for wi, x in zip(w, xs)), atol=1e-3)
+    assert abs(m.decrypt_raw(div)[0] - w.sum()) < 1e-3
+
+
+def test_round_needing_a_spare_level_the_session_lacks_is_refused():
+    # The setup saw placeholder metrics; a round's real metric pushes the
+    # outputs past the last-level range of the session's context.
+    rule = aggregation(lambda r: r.clients[0].model * (1e4 / r.clients[0].metric('p')),
+                       metrics={'p': 'plain'}, value_bound=1.0)
+    setup = compile_aggregation(rule, 1, 16, **RING)
+    assert setup.range_levels == 0
+    ok = compile_aggregation(rule, 1, 16, metric_values=[{'p': 1.5}], context_depth=setup.context_depth, **RING)
+    assert ok.range_levels == 0
+    with pytest.raises(CompilationError, match="spare CKKS level"):
+        compile_aggregation(rule, 1, 16, metric_values=[{'p': 0.01}], context_depth=setup.context_depth, **RING)
 
 
 def test_ckks_setup_uses_the_session_sample_counts():

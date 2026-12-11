@@ -302,14 +302,17 @@ throwaway context with the session's parameters (and threshold keys under
 `threshold_bfv`/`threshold_bgv`), and keeps the smallest depth at which it
 decrypts exactly with noise to spare.
 
-Under CKKS, `value_bound` decides whether the context needs a spare level: at
-its last level CKKS holds values below about 2^16 and added constants below
-2^8, and a product by a constant there (including the scale adjustment of an
-addition between ciphertexts at different levels) goes wrong when the
-ciphertext had a constant added earlier and the two constants multiply to more
-than about 2^8. Beyond these limits it decrypts to garbage without an error.
-The compiler adds a level when a program can cross one of them; `explain()`
-reports it.
+Under CKKS, `value_bound` decides whether the context needs a spare level. At
+its last level, CKKS holds values below about 2^16, but anything that involves
+a plaintext constant added earlier is far more fragile: a product (by a
+constant or by another ciphertext) or an addition across levels there goes
+wrong once its result, or the added constant scaled by what multiplies it,
+exceeds about 2^9. Beyond these limits CKKS decrypts to garbage without an
+error. The compiler bounds every value from `value_bound` and the declared
+ranges, adds a level when a program can cross a limit, and `explain()` reports
+it. During a session, a round whose weights or plaintext metrics need a level
+the context (sized at setup) lacks is refused with a `CompilationError`
+instead of returning a wrong model.
 
 ## Examples
 

@@ -30,7 +30,10 @@ INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
 #:    itself is small (the constant's encoding wraps modulo 2^10); this
 #:    includes the scale adjustment (c ~ 1) OpenFHE applies to the shallower
 #:    operand of an addition between ciphertexts at different levels, and k
-#:    carries through products of two ciphertexts, scaled by the other one.
+#:    carries through products of two ciphertexts, scaled by the other one;
+#:  - more generally, a product or a cross-level addition at the last level
+#:    whose result exceeds about 2^9 and which involves an added constant
+#:    (seen for a product of two ciphertexts at different levels).
 #: One spare level raises the limits to about 2^40. A program that can cross
 #: one of these limits at its last level gets a spare level.
 CKKS_LAST_LEVEL_BITS = 16
@@ -45,16 +48,46 @@ COST_TIE = 1.10
 MAX_CONSTANT_ERROR = 1e-3
 
 
-def _last_level_hazard(G, roots, depth: int, value_bound: float, model_size: int, domains=None) -> bool:
+def _node_bounds(G, roots, value_bound: float, model_size: int, domains=None):
+    """Value range of every node. Interval arithmetic alone is loose on
+    rewritten polynomials (Estrin, Paterson-Stockmeyer), so the output of a
+    polynomial of one base with a known range (a node some consumer combines
+    with another base) gets that polynomial's exact range."""
+    from .dsl import polynomial_range
+    from .integer import intervals
+    dom = dict(domains or {})
+    rep = passes.poly_reps(G, roots)
+    order = G.topo(roots)
+    maximal = set(roots)
+    for n in order:
+        for a in G.nodes[n][1]:
+            if rep.get(a, (None,))[0] != rep[n][0]:
+                maximal.add(a)
+    extra = {}
+    for n in maximal:
+        b, cs = rep.get(n, (None, ()))
+        # (interval arithmetic is already exact on affine functions of the base)
+        if b is None or b == n or not G.enc(n) or not 3 <= len(cs) <= passes.MAX_SYNTH_DEGREE + 1:
+            continue
+        if b in dom:
+            lo, hi = dom[b]
+        elif G.op(b) == 'var':
+            lo, hi = -value_bound, value_bound
+        else:
+            continue
+        extra[n] = polynomial_range(cs, lo, hi)
+    return intervals(G, roots, value_bound, model_size, {**extra, **dom})
+
+
+def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[], Dict]) -> bool:
     """Does the CKKS program cross one of the constant limits at its last level
     `depth` (see CKKS_LAST_LEVEL_BITS)? Output values are checked separately,
     on the graph as written, where the declared polynomial ranges apply.
 
     load[n] bounds the part of n's value that comes from added plaintext
     constants: it scales with constant products and, through a product of two
-    ciphertexts, with the other operand's range. domains: value ranges of
-    polynomial bases (passes.base_domains on the graph as written)."""
-    from .integer import intervals
+    ciphertexts, with the other operand's range. bounds() returns the value
+    range of every node (see _node_bounds), computed on first use."""
     add_limit = 2.0 ** CKKS_CONST_ADD_BITS
     prod_limit = 2.0 ** CKKS_CONST_PRODUCT_BITS
     iv = None
@@ -90,7 +123,7 @@ def _last_level_hazard(G, roots, depth: int, value_bound: float, model_size: int
                     load[n] = 0.0
                 else:
                     if iv is None:
-                        iv = intervals(G, roots, value_bound, model_size, domains)
+                        iv = bounds()
                     mag = lambda o: max(abs(iv[o][0]), abs(iv[o][1]))
                     load[n] = load[a] * mag(b) + load[b] * mag(a)
             else:
@@ -105,6 +138,19 @@ def _last_level_hazard(G, roots, depth: int, value_bound: float, model_size: int
             load[n] = sum(abs(v) for v in coeffs)
         if not load[n] < float('inf'):
             load[n] = float('inf')
+        # The limits above are those measured; the same wrap shows up in other
+        # combinations (e.g. a product of two ciphertexts at different levels).
+        # Any last-level product or cross-level addition involving added
+        # constants whose result can exceed 2^CKKS_CONST_PRODUCT_BITS is
+        # treated as unsafe.
+        if last and op in ('mul', 'add'):
+            ops = [o for o in args if G.enc(o)]
+            mixed = op == 'mul' or any(G.depth(o) < G.depth(n) for o in ops)
+            if mixed and any(load[o] > 0.0 for o in ops):
+                if iv is None:
+                    iv = bounds()
+                if not max(abs(iv[n][0]), abs(iv[n][1])) <= prod_limit:
+                    return True
     return False
 
 
@@ -319,12 +365,21 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                            f"r.total_weight) or lower value_bound if the inputs are smaller.")
     limit = context_depth if context_depth is not None else max_depth
 
+    candidates = _candidates(G, roots)
+    cache = {}
+
+    def bounds():
+        # A node's range does not depend on the candidate: compute them once.
+        if not cache:
+            every = tuple(dict.fromkeys(x for _, r, _ in candidates for x in r))
+            cache.update(_node_bounds(G, every, rule.value_bound, model_size, domains))
+        return cache
+
     def search(allow_spare):
         rows, options = [], []
-        for name, r, info in _candidates(G, roots):
+        for name, r, info in candidates:
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _last_level_hazard(
-                G, r, D, rule.value_bound, model_size, domains)))
+            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, bounds)))
             unsafe = any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
             feasible = not unsafe and D + spare <= limit
             try:
@@ -338,14 +393,16 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         return rows, _pick(options)
 
     rows, best = search(True)
-    if best is None and context_depth is not None:
-        # Inside a session whose context has no spare level for this round's
-        # program: run without it, and say so.
-        rows, best = search(False)
-        if best is not None:
-            extra_notes.append(f"WARNING: this round's program needs a spare level (outputs up to {bound:.3g}, "
-                               f"or large constants at the last level) that the context lacks; "
-                               f"the result may decrypt incorrectly.")
+    if best is None and context_depth is not None and search(False)[1] is not None:
+        # Inside a session whose context fits this round's program only
+        # without the spare level it needs: the result would be garbage.
+        raise CompilationError(
+            f"This round's program needs a spare CKKS level that the session's context (depth "
+            f"{context_depth}) lacks: with this round's weights and metrics its outputs can reach "
+            f"{bound:.3g}, or it applies large constants at the last level, and CKKS would decrypt the "
+            f"result incorrectly. The context was sized for the values seen at setup; keep plaintext "
+            f"metrics and weights on the scale they had there (e.g. normalise them), or lower value_bound "
+            f"if the inputs are smaller.")
     if best is None:
         need = min(r['depth'] for r in rows if not r['unsafe'])
         raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
