@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Comparisons in custom aggregation rules (CKKS): `absolute`, `sign`, `minimum`, `maximum` and `clip` in `cryptfed.compiler`, also reached through `abs(x)`, `np.abs`, `np.sign`, `np.maximum` and `np.minimum`. Each is lowered to a polynomial circuit valid on a declared domain (or one derived from `value_bound`), with a chosen precision: composite sign polynomials (Cheon, Kim, Kim) or a Chebyshev interpolant of `|x|`, both costed as candidates. `explain()` reports the circuit, its error and depth. No bootstrapping yet, so only shallow uses (one or two comparisons deep) fit a context.
+- Comparisons in custom aggregation rules (CKKS): `absolute`, `sign`, `minimum`, `maximum` and `clip` in `cryptfed.compiler`, also reached through `abs(x)`, `np.abs`, `np.sign`, `np.maximum` and `np.minimum`. Each is lowered to a polynomial circuit valid on a declared domain (or one derived from `value_bound`), with a chosen precision: composite sign polynomials (Cheon, Kim, Kim) or a Chebyshev interpolant of `|x|`, both costed as candidates. `explain()` reports the circuit, its error and depth.
+- Interactive refresh under threshold CKKS (OpenFHE `IntMPBoot*`): `ThresholdChannel.refresh` re-encrypts ciphertexts in one round with all the key holders. The compiler places refreshes in rules deeper than a context (`passes.place_refresh`), costs every context depth against the ring it needs, and the runtime batches independent refreshes into one round. Rules such as the coordinate-wise median of 3 clients now run; single-key CKKS refuses rules deeper than its context, with a hint.
 
 ## [0.2.0] - 2026-12-11
 

@@ -301,10 +301,20 @@ compiler picks between two circuits for `|x|`: composite sign polynomials
 interpolant, and reports the error and depth in `explain()`. At the default
 precision (an error of 1e-3 of the domain) one `|x|` costs about 16 levels and
 the ring dimension 65,536, so a clipping or coordinate-wise `minimum` rule fits
-without bootstrapping, but a chain of comparisons (the maximum of many clients,
-a median) does not yet. A value outside the domain gives a wrong result, so the
+in a single-key context. A value outside the domain gives a wrong result, so the
 domain must be a bound the clients cannot exceed. Comparisons need CKKS:
 BFV/BGV refuse them.
+
+Deeper rules (a chain of comparisons, such as the maximum of many clients or a
+median) run under threshold CKKS, where the key holders can refresh a
+ciphertext in one interactive round (OpenFHE's multiparty bootstrapping, about
+0.1 s per ciphertext for each party). The compiler places the refreshes and
+costs them against the ring dimension a deeper context would need: the median
+of 3 clients (depth 48 as written) runs at context depth 8 on ring 32,768, with
+128 refreshes of 4-chunk models in 19 rounds. `explain()` reports the number of
+refreshes and rounds. Each refresh is a masked decryption by all the key
+holders and adds an error of about 2e-6. Single-key CKKS refuses rules deeper
+than its context.
 
 Under BFV and BGV the same rule is evaluated exactly in fixed point. Inputs are
 rounded to multiples of 2^-16 (or coarser, see below), sample-count weights stay
