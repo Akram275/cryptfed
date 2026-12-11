@@ -304,3 +304,21 @@ def test_a_round_beyond_the_verified_noise_is_refused():
     models = [m.encrypt(m.split_vector(np.zeros(10)), 'c') for _ in range(3)]
     with pytest.raises(CompilationError, match="verified for"):
         agg.run_round(models, [1.0, 1.0, 2.0], ['a', 'b', 'c'], [{}, {}, {}], None, 10, m)
+
+
+def test_declared_domains_survive_the_rebalancing_of_sums():
+    # A function of the distance to the mean of 4+ clients: rebalancing the sum
+    # rebuilt the node the domain was declared on, so the rule lost its range
+    # (outputs bounded by ~1e75 instead of ~1e5) and its Chebyshev evaluation.
+    @aggregation
+    def one_weiszfeld_step(r):
+        z = sum(c.weight / r.total_weight * c.model for c in r.clients)
+        num, den = 0, 0
+        for c in r.clients:
+            b = approx(lambda t: 1 / np.sqrt(t + 0.25), norm_sq(z - c.model), domain=(0, 16), degree=15)
+            num, den = num + b * c.model, den + b
+        return divide_at_decryption(num, den)
+
+    program = compile_aggregation(one_weiszfeld_step, 6, 1000, **RING)
+    assert program.output_bound < 1e7
+    assert 'cheb' in program.pipeline

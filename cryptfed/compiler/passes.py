@@ -108,6 +108,14 @@ def balance_sums(G, roots):
             new[n] = G.rebuild(op, [new[a] for a in args], attr)
         else:
             new[n] = n
+    # Rebuilt nodes keep the ranges declared on the originals (with poly/approx):
+    # a rule approximating a function of a sum over 4+ clients (e.g. a distance
+    # to the mean) lost them, and with them its exact bounds and Chebyshev
+    # evaluation.
+    for old, rng in list(G.domains.items()):
+        nn = new.get(old)
+        if nn is not None and nn != old and nn not in G.domains:
+            G.domains[nn] = rng
     return tuple(new[r] for r in _roots(roots))
 
 
