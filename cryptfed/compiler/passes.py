@@ -337,3 +337,62 @@ def evaluate(G, x, a, method, domain=None):
         ch = np.polynomial.Polynomial(a).convert(kind=np.polynomial.Chebyshev, domain=[lo, hi])
         return G.cheb(x, ch.coef, lo, hi)
     raise ValueError(f"Unknown polynomial evaluator '{method}'.")
+
+
+# ------------------------------------------------------------------ refresh placement
+#: Levels a ciphertext must still have for an interactive refresh (OpenFHE's
+#: IntMPBoot under FLEXIBLEAUTO rescaling: 3 for IntMPBootAdjustScale, plus the
+#: pending rescale; measured with OpenFHE 1.5.1, 4 works and 3 fails).
+REFRESH_SPARE_LEVELS = 4
+
+
+def place_refresh(G, roots, context_depth: int):
+    """Insert refresh nodes so that `roots` run in a context of `context_depth`
+    levels: every refreshed value has at least REFRESH_SPARE_LEVELS levels left,
+    and no node is deeper than context_depth. Returns the new roots, or None if
+    some single operation needs more levels than a refresh leaves.
+
+    Greedy and as late as possible: a value is refreshed only when an operation
+    that uses it would otherwise go deeper than the refresh budget
+    B = context_depth - REFRESH_SPARE_LEVELS and the levels still to come after
+    that operation would not fit in the context. A value deeper than B is then
+    never needed by anything that does not fit, since its own tail fitted. Hash-consing shares a refresh
+    among all the users of a value, so each value is refreshed at most once."""
+    budget = context_depth - REFRESH_SPARE_LEVELS
+    if budget < 1:
+        return None
+    order = G.topo(roots)
+    users = G.users(roots)
+
+    def levels_of(n):
+        """Levels operation n adds on top of its deepest encrypted operand."""
+        ins = [G.depth(a) for a in G.args(n) if G.enc(a)]
+        return G.depth(n) - max(ins) if ins else 0
+
+    # longest chain of levels from (after) n to an output
+    tail = {}
+    for n in reversed(order):
+        tail[n] = max((tail[u] + levels_of(u) for u in users.get(n, ())), default=0)
+
+    new = {}
+    for n in order:
+        op, args, attr = G.nodes[n]
+        if not args:
+            new[n] = n
+            continue
+        m = G.rebuild(op, [new[a] for a in args], attr)
+        if G.enc(m) and G.depth(m) > budget and G.depth(m) + tail[n] > context_depth:
+            margs = G.args(m)
+            step = levels_of(m)
+            if step > budget:
+                return None
+            fixed = [G.refresh(a) if (G.enc(a) and G.depth(a) <= budget and G.depth(a) + step > budget) else a
+                     for a in margs]
+            m = G.rebuild(G.op(m), fixed, G.attr(m))
+            # (the levels after m may still exceed the context: later
+            # operations refresh again)
+        new[n] = m
+    out = tuple(new[r] for r in roots)
+    if max(G.depth(r) for r in out) > context_depth:
+        return None
+    return out

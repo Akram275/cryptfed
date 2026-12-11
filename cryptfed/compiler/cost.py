@@ -11,7 +11,13 @@ variants with Spearman 0.81 against measured times and picked the fastest one.
 """
 import math
 
-WEIGHTS = dict(ctct=0.21, relin=2.3, ptct=0.08, add=0.13, rot=2.7)
+WEIGHTS = dict(ctct=0.21, relin=2.3, ptct=0.08, add=0.13, rot=2.7,
+               # interactive refresh of one ciphertext (threshold CKKS): the
+               # server's share of the work plus one key holder's (they work in
+               # parallel), on the context's full limbs
+               refresh=2.2)
+#: fixed cost of one refresh round (a round trip with the key holders), ms
+REFRESH_ROUND_MS = 50.0
 
 
 def op_cost(op, ring_dim, limbs):
@@ -53,6 +59,8 @@ def predict(G, roots, ring_dim, model_size, context_depth=None):
         elif op == 'barrier':
             if args[0] in pending:
                 pending.add(n)
+        elif op == 'refresh':
+            total += k * op_cost('refresh', ring_dim, D + 1)
         elif op == 'sumslots':
             kin = chunks if G.shape(args[0]) == 'vec' else 1
             total += (kin - 1) * op_cost('add', ring_dim, limbs)
@@ -64,8 +72,11 @@ def predict(G, roots, ring_dim, model_size, context_depth=None):
     for n in pending:
         k = chunks if G.shape(n) == 'vec' else 1
         needs = n in roots or any(
-            (G.op(u) == 'mul' and all(G.enc(a) for a in G.args(u))) or G.op(u) in ('sumslots', 'cheb')
+            (G.op(u) == 'mul' and all(G.enc(a) for a in G.args(u))) or G.op(u) in ('sumslots', 'cheb', 'refresh')
             for u in users.get(n, []))
         if needs:
             total += k * op_cost('relin', ring_dim, D + 1 - G.depth(n))
+    if any(G.op(n) == 'refresh' for n in G.topo(roots)):
+        from .ir import refresh_layers
+        total += REFRESH_ROUND_MS * max(refresh_layers(G, roots).values())
     return total

@@ -17,6 +17,8 @@ Node kinds
     abs      (a,) + (lo, hi, precision, scale)   scale * |a|, before lowering
     sign     (a,) + (lo, hi, precision, scale)   scale * sign(a), before lowering
                                   (compare.lower replaces both by polynomials)
+    refresh  (a,)                 the same value at depth 0: one interactive round with the
+                                  key holders (threshold CKKS), placed by passes.place_refresh
 
 Shapes: 'vec' is model-sized and split into ciphertext chunks when executed;
 'scal' is one ciphertext holding the same value in every slot.
@@ -125,6 +127,9 @@ class Graph:
         self.domains[n] = (float(lo), float(hi))
         return n
 
+    def refresh(self, a):
+        return a if self.op(a) == 'refresh' or not self.enc(a) else self.mk('refresh', (a,))
+
     def compare(self, op, a, lo, hi, precision, scale=1.0):
         """An abs or sign node (lowered to polynomials by compare.lower)."""
         lo = None if lo is None else float(lo)
@@ -142,6 +147,8 @@ class Graph:
             return self.sumslots(args[0])
         if op == 'barrier':
             return self.barrier(args[0], *attr)
+        if op == 'refresh':
+            return self.refresh(args[0])
         return self.mk(op, args, attr)
 
     def sum_list(self, terms):
@@ -193,8 +200,11 @@ class Graph:
                 z = True
             elif op in ('add',):
                 z = all(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
-            elif op in ('neg', 'barrier', 'sign', 'abs'):
-                z = self.zero_padded(args[0])          # lowered to circuits that map 0 to 0
+            elif op in ('neg', 'barrier', 'sign', 'abs', 'refresh'):
+                # abs/sign: lowered to circuits that map 0 to 0. refresh: the
+                # padding gets noise of ~2^-19 per slot, which a slot sum adds up
+                # to ~2^-19 * sqrt(slots): accepted (see place_refresh).
+                z = self.zero_padded(args[0])
             elif op == 'mul':
                 z = any(self.shape(a) == 'vec' and self.zero_padded(a) for a in args)
             else:
@@ -206,7 +216,7 @@ class Graph:
         d = self._depth.get(n)
         if d is None:
             op, args, attr = self.nodes[n]
-            if op in ('var', 'const'):
+            if op in ('var', 'const', 'refresh'):
                 d = 0
             elif op in ('add', 'neg', 'sumslots', 'barrier', 'abs', 'sign'):
                 # (abs and sign: placeholders until compare.lower replaces them)
@@ -257,7 +267,7 @@ class Graph:
     def counts(self, root, chunks: int):
         """Static operation counts; vector operations count once per chunk.
         'sums' counts rotate-and-sum calls (chunks are added first, then one call)."""
-        c = dict(ctct=0, ptct=0, add=0, sums=0, cheb=0)
+        c = dict(ctct=0, ptct=0, add=0, sums=0, cheb=0, refresh=0, refresh_rounds=0)
         for n in self.topo(root):
             if not self.enc(n):
                 continue
@@ -276,6 +286,10 @@ class Graph:
                 c['add'] += (chunks - 1) if self.shape(args[0]) == 'vec' else 0
             elif op == 'cheb':
                 c['cheb'] += k
+            elif op == 'refresh':
+                c['refresh'] += k
+        if c['refresh']:
+            c['refresh_rounds'] = max(refresh_layers(self, root).values(), default=0)
         return c
 
     # ------------------------------------------------------------ evaluation
@@ -300,7 +314,7 @@ class Graph:
                 coeffs, lo, hi = attr
                 t = (2 * np.asarray(val[args[0]]) - (lo + hi)) / (hi - lo)
                 v = np.polynomial.chebyshev.chebval(t, coeffs)
-            elif op == 'barrier':
+            elif op in ('barrier', 'refresh'):
                 v = val[args[0]]
             elif op == 'abs':                       # exact, before lowering
                 v = attr[3] * np.abs(val[args[0]])
@@ -313,3 +327,13 @@ class Graph:
 
     def size(self, root):
         return len(self.topo(root))
+
+
+def refresh_layers(G, root) -> Dict[int, int]:
+    """Refresh round of every node: the most refreshes on a path into it. The
+    refreshes of one round are independent, so they share one interaction."""
+    layer = {}
+    for n in G.topo(root):
+        args = G.args(n)
+        layer[n] = max((layer[a] for a in args), default=0) + (G.op(n) == 'refresh')
+    return layer
