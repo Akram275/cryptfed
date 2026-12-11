@@ -78,6 +78,39 @@ def _key(G, n, chunks=8):
     return (G.depth(n), c['ctct'], c['ptct'])
 
 
+# ------------------------------------------------------------------ sums
+def balance_sums(G, roots):
+    """Rebuild every chain of additions as a balanced tree.
+
+    A rule summing over n clients (Python's sum(), or `acc = acc + ...` in a
+    loop) traces to a chain n additions long. Additions cost no depth, but the
+    other passes walk the graph recursively, so the chain is rebuilt with height
+    log2(n). Iterative; terms keep their order.
+    """
+    users = G.users(roots)
+    new, terms = {}, {}
+    for n in G.topo(roots):
+        op, args, attr = G.nodes[n]
+        if op == 'add':
+            ts = []
+            for a in args:
+                if G.op(a) == 'add' and len(users.get(a, ())) == 1 and a in terms:
+                    ts.extend(terms.pop(a))      # an inner link of the chain: absorbed
+                else:
+                    ts.append(new[a])
+            terms[n] = ts
+            level = ts
+            while len(level) > 1:
+                level = [G.add(level[i], level[i + 1]) if i + 1 < len(level) else level[i]
+                         for i in range(0, len(level), 2)]
+            new[n] = level[0]
+        elif args:
+            new[n] = G.rebuild(op, [new[a] for a in args], attr)
+        else:
+            new[n] = n
+    return tuple(new[r] for r in _roots(roots))
+
+
 # ------------------------------------------------------------------ fold
 def fold(G, roots):
     memo = {}
@@ -216,6 +249,11 @@ def base_domains(G, roots):
     return out
 
 
+#: Polynomials above this degree are left as written: re-synthesising them would
+#: build graphs as large as the degree (12 nested squarings have degree 4096).
+MAX_SYNTH_DEGREE = 64
+
+
 def polysynth(G, roots, method, domains=None, min_degree=3):
     """Re-emit every maximal polynomial of degree >= min_degree with `method`.
 
@@ -233,7 +271,7 @@ def polysynth(G, roots, method, domains=None, min_degree=3):
         op, args, attr = G.nodes[n]
         base, coeffs = rep[n]
         coeffs = np.trim_zeros(np.asarray(coeffs, dtype=float), 'b')
-        if base is not None and base != n and len(coeffs) - 1 >= min_degree:
+        if base is not None and base != n and min_degree <= len(coeffs) - 1 <= MAX_SYNTH_DEGREE:
             x = go(base)
             m = method
             if m == 'cheb' and base not in domains:

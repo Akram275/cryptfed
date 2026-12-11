@@ -45,6 +45,10 @@ class Graph:
             nid = len(self.nodes)
             self.nodes.append(key)
             self.index[key] = nid
+            # Analyse the node now, while its children are analysed already: the
+            # analyses never recurse, whatever the graph's height (a sum over
+            # thousands of clients is a chain thousands of nodes long).
+            self.shape(nid), self.enc(nid), self.depth(nid), self.zero_padded(nid)
         return nid
 
     def op(self, n):
@@ -281,20 +285,6 @@ class Graph:
         if isinstance(root, tuple):
             return tuple(val[r] for r in root)
         return val[root]
-
-    # ------------------------------------------------------------ rewriting
-    def substitute(self, root, old, new):
-        memo = {old: new}
-
-        def go(n):
-            r = memo.get(n)
-            if r is not None:
-                return r
-            op, args, attr = self.nodes[n]
-            r = n if not args else self.rebuild(op, [go(a) for a in args], attr)
-            memo[n] = r
-            return r
-        return tuple(go(r) for r in root) if isinstance(root, tuple) else go(root)
 
     def size(self, root):
         return len(self.topo(root))
