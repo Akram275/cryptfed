@@ -61,7 +61,7 @@ def test_comparisons_and_branches_are_rejected():
         c = r.clients[0]
         return c.model if norm_sq(c.model) > 1 else r.global_model
 
-    with pytest.raises(CompilationError, match="cannot be compared"):
+    with pytest.raises(CompilationError, match="cannot be used in"):
         compile_aggregation(bad, 2, 10)
 
 

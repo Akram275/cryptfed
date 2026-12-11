@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from cryptfed.aggregators.compiled_aggregator import CompiledAggregator
-from cryptfed.compiler import (CompilationError, aggregation, approx, compile_aggregation, divide_at_decryption,
-                               mean, norm_sq, poly, sum_slots)
+from cryptfed.compiler import (CompilationError, absolute, aggregation, approx, clip, compile_aggregation,
+                               divide_at_decryption, maximum, mean, norm_sq, poly, sign, sum_slots)
 
 RING = dict(ring_for_depth=lambda d: 16384)
 
@@ -21,7 +21,11 @@ def _compile(fn, **kw):
     (lambda r: np.exp(r.clients[0].model), "approx\\(np.exp"),
     (lambda r: np.sum(r.clients[0].model) * r.global_model, "sum_slots"),
     (lambda r: r.clients[0].model * np.sqrt(norm_sq(r.clients[0].model)), "approx\\(np.sqrt"),
-    (lambda r: np.maximum(r.clients[0].model, r.global_model), "cannot be compared"),
+    (lambda r: np.greater(r.clients[0].model, r.global_model) * r.global_model, "cannot be used in"),
+    (lambda r: maximum(1.0, 2.0) * r.global_model, "at least one encrypted operand"),
+    (lambda r: absolute(r.clients[0].model, precision=2.0), "precision must be between"),
+    (lambda r: clip(r.clients[0].model, 1.0, -1.0), "lo < hi"),
+    (lambda r: sign(r.clients[0].model, domain=(1, -1)), "lo < hi"),
     (lambda r: r.clients[0].model * float('inf'), "is inf"),
     (lambda r: r.clients[0].model + float('nan'), "is nan"),
     (lambda r: poly(r.clients[0].model, [1.0, float('nan')]), "coefficient of the rule is nan"),

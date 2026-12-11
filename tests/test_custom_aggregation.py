@@ -6,7 +6,7 @@ import pytest
 
 from conftest import make_clients, make_model
 from cryptfed import CrypTFed
-from cryptfed.compiler import aggregation, approx, divide_at_decryption, norm_sq
+from cryptfed.compiler import aggregation, approx, clip, divide_at_decryption, norm_sq
 
 
 @aggregation
@@ -28,6 +28,13 @@ def normalised_trust(r):
 @aggregation(metrics={'quality': 'encrypted'})
 def quality_weighted(r):
     return sum(c.metric('quality') * c.model for c in r.clients)
+
+
+@aggregation(value_bound=1.0)
+def clipped_updates(r):
+    # coordinate-wise clipping of each update (a comparison, lowered to polynomials)
+    g = r.global_model
+    return g + sum(clip(c.model - g, -1e-3, 1e-3, domain=(-0.1, 0.1)) for c in r.clients) * (1 / len(r.clients))
 
 
 def _flat(model):
@@ -65,6 +72,20 @@ def test_threshold_trust_rule_with_division_after_decryption(test_data):
     assert program.has_divisor and program.depth < program.traced_depth
     assert orchestrator.server.fhe_manager.cc.GetRingDimension() == program.ring_dim
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)
+
+
+@pytest.mark.parametrize("setting", ['single_key', 'threshold'])
+def test_clipping_rule_under_ckks_equals_plaintext(test_data, setting):
+    _, plain = _run(test_data, use_fhe=False, custom_aggregation=clipped_updates)
+    kw = dict(crypto_setting='threshold', threshold_parties=3, fhe_scheme='threshold_ckks') \
+        if setting == 'threshold' else dict(fhe_scheme='ckks')
+    orchestrator, enc = _run(test_data, custom_aggregation=clipped_updates, **kw)
+    program = orchestrator.server.aggregator.last_program
+    assert program.pipeline.startswith('cmp[') and program.depth < program.traced_depth
+    np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)
+    # the clipping binds: the result is not plain FedAvg
+    _, avg = _run(test_data, use_fhe=False, custom_aggregation=fedavg)
+    assert np.max(np.abs(_flat(enc) - _flat(avg))) > 5e-4
 
 
 def test_encrypted_client_metric(test_data):

@@ -20,13 +20,18 @@ The compiler fuses plaintext constants, re-synthesises polynomials with
 depth-optimal evaluators (Estrin, Paterson-Stockmeyer, Chebyshev), rebalances
 product chains, and picks the candidate with the lowest predicted cost for the
 ring dimension its depth requires. The CKKS context is then sized for it.
+
+Comparisons (absolute, sign, minimum, maximum, clip) are polynomial
+approximations valid on a declared domain: see cryptfed.compiler.compare.
 """
-from .dsl import (Aggregation, AggregationRound, ClientView, CompilationError, Encrypted, aggregation,
-                  approx, divide_at_decryption, dot, mean, norm_sq, poly, sum_slots)
+from .dsl import (Aggregation, AggregationRound, ClientView, CompilationError, Encrypted, absolute,
+                  aggregation, approx, clip, divide_at_decryption, dot, maximum, mean, minimum, norm_sq,
+                  poly, sign, sum_slots)
 from .program import CompiledAggregation, compile_aggregation
 
 __all__ = [
     'aggregation', 'Aggregation', 'AggregationRound', 'ClientView', 'Encrypted', 'CompilationError',
     'sum_slots', 'dot', 'norm_sq', 'mean', 'poly', 'approx', 'divide_at_decryption',
+    'absolute', 'sign', 'minimum', 'maximum', 'clip',
     'compile_aggregation', 'CompiledAggregation',
 ]

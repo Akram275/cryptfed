@@ -45,8 +45,9 @@ class CompilationError(ValueError):
     """The aggregation rule cannot be evaluated homomorphically as written."""
 
 
-_COMPARE_MSG = ("Encrypted values cannot be compared or used in `if`, `while`, `min`, `max` or `abs`: "
-                "the server never sees them. Replace the decision by a smooth function, e.g. "
+_COMPARE_MSG = ("Encrypted values cannot be used in `if`, `while`, `<` or `==`: the server never sees them. "
+                "Use minimum(a, b), maximum(a, b), clip(x, lo, hi), absolute(x) or sign(x) from "
+                "cryptfed.compiler (polynomial approximations), or a smooth function such as "
                 "approx(lambda t: 1 / (1 + np.exp(-k * t)), x, domain=(lo, hi)) for a soft threshold.")
 _DIVIDE_MSG = ("FHE cannot divide by an encrypted value. Use divide_at_decryption(numerator, denominator) "
                "to divide the final model after decryption, or approx(lambda t: 1 / t, x, domain=(lo, hi)) "
@@ -143,8 +144,15 @@ class Encrypted:
                 return self
             if ufunc is np.power and first:
                 return self.__pow__(other)
-            if ufunc in (np.greater, np.greater_equal, np.less, np.less_equal, np.equal, np.not_equal,
-                         np.maximum, np.minimum, np.fmax, np.fmin, np.absolute, np.sign):
+            if ufunc in (np.absolute, np.fabs):
+                return absolute(self)
+            if ufunc is np.sign:
+                return sign(self)
+            if ufunc in (np.maximum, np.fmax):
+                return maximum(inputs[0], inputs[1])
+            if ufunc in (np.minimum, np.fmin):
+                return minimum(inputs[0], inputs[1])
+            if ufunc in (np.greater, np.greater_equal, np.less, np.less_equal, np.equal, np.not_equal):
                 raise CompilationError(_COMPARE_MSG)
         name = getattr(ufunc, '__name__', str(ufunc))
         if method == 'reduce' and ufunc is np.add:
@@ -189,7 +197,7 @@ class Encrypted:
     __hash__ = object.__hash__
 
     def __abs__(self):
-        raise CompilationError(_COMPARE_MSG)
+        return absolute(self)
 
     def __float__(self):
         raise CompilationError("An encrypted value cannot be converted to a Python number: the server "
@@ -253,6 +261,101 @@ def poly(x: Encrypted, coeffs, domain=None) -> Encrypted:
         if G.enc(acc):
             G.domains[acc] = polynomial_range(coeffs, lo, hi)
     return x._wrap(acc)
+
+
+# ---------------------------------------------------------------- comparisons
+def _domain(domain, what):
+    if domain is None:
+        return None
+    lo, hi = (_finite(float(v), f'{what} domain bound') for v in domain)
+    if not lo < hi:
+        raise CompilationError("domain must be (lo, hi) with lo < hi.")
+    return lo, hi
+
+
+def _precision(p, what):
+    p = float(p)
+    if not 0 < p < 1:
+        raise CompilationError(f"{what}: precision must be between 0 and 1 (a fraction of the domain).")
+    return p
+
+
+def _cmp(op, x, rng, precision, scale=1.0):
+    G = x._t.G
+    if not G.enc(x.node):
+        v = G.cval(x.node) if G.is_const(x.node) else None
+        if v is not None:
+            return x._wrap(G.const(scale * (abs(v) if op == 'abs' else float(np.sign(v)))))
+    lo, hi = rng if rng is not None else (None, None)
+    return x._wrap(G.compare(op, x.node, lo, hi, precision, scale))
+
+
+def absolute(x: Encrypted, domain=None, precision: float = 1e-3) -> Encrypted:
+    """|x|, as a polynomial valid while x stays in `domain` = (lo, hi).
+
+    Without a domain, the compiler derives one from value_bound and the rule
+    (interval arithmetic), which can be much wider than the real range: a
+    declared domain gives a cheaper and more accurate circuit. The error is at
+    most precision * max(|lo|, |hi|); explain() reports the circuit chosen. A
+    value outside the domain gives a wrong result (and, far outside, a
+    decryption failure), so take the domain from a bound the inputs respect."""
+    _need(x, 'absolute')
+    return _cmp('abs', x, _domain(domain, 'absolute'), _precision(precision, 'absolute'))
+
+
+def sign(x: Encrypted, domain=None, precision: float = 1e-2) -> Encrypted:
+    """sign(x) in {-1, 0, 1}, as a polynomial valid while x stays in `domain`.
+
+    Exact (within 1e-3) when |x| >= precision * max(|lo|, |hi|); closer to zero
+    the result moves smoothly between -1 and 1, and sign(0) = 0."""
+    _need(x, 'sign')
+    return _cmp('sign', x, _domain(domain, 'sign'), _precision(precision, 'sign'))
+
+
+def _pair(a, b, what):
+    if isinstance(a, Encrypted):
+        return a, b
+    if isinstance(b, Encrypted):
+        return b, a
+    raise CompilationError(f"{what} needs at least one encrypted operand (use np.{what} for plaintext).")
+
+
+def _span(domain, what):
+    """Range of a - b when a and b both lie in domain."""
+    d = _domain(domain, what)
+    return None if d is None else (d[0] - d[1], d[1] - d[0])
+
+
+def maximum(a, b, domain=None, precision: float = 1e-3) -> Encrypted:
+    """The entry-wise maximum of a and b (one may be a plain number), computed as
+    (a + b) / 2 + |a - b| / 2. `domain` = (lo, hi) bounds both operands; the
+    error is at most precision * (hi - lo) / 2. See absolute()."""
+    x, y = _pair(a, b, 'maximum')
+    d = x - y
+    return (x + y) * 0.5 + _cmp('abs', d, _span(domain, 'maximum'), _precision(precision, 'maximum'), 0.5)
+
+
+def minimum(a, b, domain=None, precision: float = 1e-3) -> Encrypted:
+    """The entry-wise minimum of a and b, computed as (a + b) / 2 - |a - b| / 2.
+    See maximum()."""
+    x, y = _pair(a, b, 'minimum')
+    d = x - y
+    return (x + y) * 0.5 - _cmp('abs', d, _span(domain, 'minimum'), _precision(precision, 'minimum'), 0.5)
+
+
+def clip(x: Encrypted, lo: float, hi: float, domain=None, precision: float = 1e-3) -> Encrypted:
+    """x clipped to [lo, hi] entry-wise, computed with one absolute-value depth as
+    (lo + hi) / 2 + |x - lo| / 2 - |x - hi| / 2. `domain` bounds x itself (the
+    range clipping has to handle); the error is at most precision * max|x - bound|."""
+    _need(x, 'clip')
+    lo, hi = _finite(float(lo), 'clip bound'), _finite(float(hi), 'clip bound')
+    if not lo < hi:
+        raise CompilationError("clip needs lo < hi.")
+    d = _domain(domain, 'clip')
+    p = _precision(precision, 'clip')
+    r_lo = None if d is None else (d[0] - lo, d[1] - lo)
+    r_hi = None if d is None else (d[0] - hi, d[1] - hi)
+    return ((lo + hi) / 2 + _cmp('abs', x - lo, r_lo, p, 0.5)) - _cmp('abs', x - hi, r_hi, p, 0.5)
 
 
 def polynomial_range(coeffs, lo: float, hi: float):
