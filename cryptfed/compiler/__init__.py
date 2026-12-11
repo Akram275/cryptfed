@@ -23,15 +23,19 @@ ring dimension its depth requires. The CKKS context is then sized for it.
 
 Comparisons (absolute, sign, minimum, maximum, clip) are polynomial
 approximations valid on a declared domain: see cryptfed.compiler.compare.
+Order statistics over clients (sort, order_stat, median, trimmed_mean, max_of,
+min_of) are compare-exchange networks of them: see cryptfed.compiler.order.
 """
 from .dsl import (Aggregation, AggregationRound, ClientView, CompilationError, Encrypted, absolute,
                   aggregation, approx, clip, divide_at_decryption, dot, maximum, mean, minimum, norm_sq,
                   poly, sign, sum_slots)
+from .order import max_of, median, min_of, order_stat, sort, trimmed_mean
 from .program import CompiledAggregation, compile_aggregation
 
 __all__ = [
     'aggregation', 'Aggregation', 'AggregationRound', 'ClientView', 'Encrypted', 'CompilationError',
     'sum_slots', 'dot', 'norm_sq', 'mean', 'poly', 'approx', 'divide_at_decryption',
     'absolute', 'sign', 'minimum', 'maximum', 'clip',
+    'sort', 'order_stat', 'median', 'trimmed_mean', 'max_of', 'min_of',
     'compile_aggregation', 'CompiledAggregation',
 ]

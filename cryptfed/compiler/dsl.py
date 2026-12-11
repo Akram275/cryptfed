@@ -67,6 +67,9 @@ class _Tracer:
         self.model_size = model_size
         self.notes: List[str] = []
         self.uses_global_model = False
+        # node -> (kind, operands, domain, precision) for results of maximum/minimum,
+        # so that a chain max(max(a, b), c) is rebuilt as a balanced tree
+        self.chains: Dict[int, tuple] = {}
 
 
 class Encrypted:
@@ -326,21 +329,63 @@ def _span(domain, what):
     return None if d is None else (d[0] - d[1], d[1] - d[0])
 
 
+def _extreme2(kind, x, y, span, precision):
+    """max (kind = 1) or min (kind = -1) of x (encrypted) and y, as
+    (x + y) / 2 +- |x - y| / 2: a maximum and a minimum of the same pair share
+    their |x - y| (hash-consing), so a compare-exchange costs one |.|."""
+    a = _cmp('abs', x - y, span, precision, 0.5)
+    return (x + y) * 0.5 + a if kind > 0 else (x + y) * 0.5 - a
+
+
+def _extreme(kind, a, b, domain, precision, what):
+    x, y = _pair(a, b, what)
+    t = x._t
+    span, p = _span(domain, what), _precision(precision, what)
+    key = (kind, span, p)
+
+    def operands(v):
+        if isinstance(v, Encrypted):
+            c = t.chains.get(v.node)
+            if c is not None and c[0] == key:
+                return c[1]
+        return (v,)
+
+    ops = operands(x) + operands(y)
+    out = _tree(kind, list(ops), span, p)
+    t.chains[out.node] = (key, ops)
+    return out
+
+
+def _tree(kind, ops, span, p):
+    """Balanced tree of pairwise extremes (depth log2 n instead of n - 1)."""
+    while len(ops) > 1:
+        nxt = []
+        for i in range(0, len(ops) - 1, 2):
+            a, b = ops[i], ops[i + 1]
+            if not isinstance(a, Encrypted):
+                a, b = b, a
+            nxt.append(_extreme2(kind, a, b, span, p) if isinstance(a, Encrypted)
+                       else float(max(a, b) if kind > 0 else min(a, b)))
+        if len(ops) % 2:
+            nxt.append(ops[-1])
+        ops = nxt
+    return ops[0]
+
+
 def maximum(a, b, domain=None, precision: float = 1e-3) -> Encrypted:
     """The entry-wise maximum of a and b (one may be a plain number), computed as
     (a + b) / 2 + |a - b| / 2. `domain` = (lo, hi) bounds both operands; the
-    error is at most precision * (hi - lo) / 2. See absolute()."""
-    x, y = _pair(a, b, 'maximum')
-    d = x - y
-    return (x + y) * 0.5 + _cmp('abs', d, _span(domain, 'maximum'), _precision(precision, 'maximum'), 0.5)
+    error is at most precision * (hi - lo) / 2. See absolute().
+
+    A chain written as a loop, m = maximum(m, x), is evaluated as a balanced
+    tree: the maximum of n values costs log2(n) comparisons in depth, not n - 1."""
+    return _extreme(1, a, b, domain, precision, 'maximum')
 
 
 def minimum(a, b, domain=None, precision: float = 1e-3) -> Encrypted:
     """The entry-wise minimum of a and b, computed as (a + b) / 2 - |a - b| / 2.
     See maximum()."""
-    x, y = _pair(a, b, 'minimum')
-    d = x - y
-    return (x + y) * 0.5 - _cmp('abs', d, _span(domain, 'minimum'), _precision(precision, 'minimum'), 0.5)
+    return _extreme(-1, a, b, domain, precision, 'minimum')
 
 
 def clip(x: Encrypted, lo: float, hi: float, domain=None, precision: float = 1e-3) -> Encrypted:

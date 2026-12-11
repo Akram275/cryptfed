@@ -87,9 +87,10 @@ def test_refresh_rounds_group_independent_refreshes():
 
 # ------------------------------------------------------------------ compiler
 def test_deep_rules_need_threshold_ckks():
+    # (the loop is balanced: 8 clients are 3 comparisons deep, 4 would fit)
     with pytest.raises(CompilationError, match="threshold_ckks"):
-        compile_aggregation(largest, 4, 10, **RING)
-    prog = compile_aggregation(largest, 4, 10, refresh=True, **RING)
+        compile_aggregation(largest, 8, 10, **RING)
+    prog = compile_aggregation(largest, 8, 10, refresh=True, **RING)
     assert prog.needs_refresh and '+refresh@' in prog.pipeline
     assert prog.context_depth == prog.refresh_depth >= prog.depth
     assert 'refreshes in' in prog.explain()
