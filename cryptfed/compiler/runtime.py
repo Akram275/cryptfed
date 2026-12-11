@@ -6,25 +6,35 @@ Lowering choices (both always on, both measured as wins):
     products is relinearised once;
   * merged rotations: a slot sum over a K-chunk vector adds the chunks first and
     rotates once (the sum is linear), instead of rotating every chunk.
+
+Refresh nodes (threshold CKKS) are evaluated in rounds: the graph runs up to the
+next round of independent refreshes, which go to the key holders in one batch.
 """
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+
+from .ir import refresh_layers
 
 
 def _raw(ct):
     return getattr(ct, 'data', ct)
 
 
-def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_count: int):
+def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_count: int,
+            refresh: Optional[Callable[[List[Any]], List[Any]]] = None):
     """Run the graph. `bindings` maps leaf names to a list of ciphertexts (vectors)
     or one ciphertext (scalars); openfhe-numpy arrays are unwrapped.
+
+    refresh: a list of ciphertexts -> the same values freshly encrypted (one
+    round with the key holders); needed when the graph has refresh nodes.
 
     Returns (outputs, stats): one entry per root, a list of raw ciphertexts for a
     vector root and a single ciphertext for a scalar root.
     """
-    stats = dict(ctct=0, ptct=0, relin=0, sums=0, cheb=0, seconds=0.0)
+    stats = dict(ctct=0, ptct=0, relin=0, sums=0, cheb=0, refresh=0, refresh_rounds=0,
+                 refresh_seconds=0.0, seconds=0.0)
     val = {}  # node -> ('c', float) | ('s', ct, pending) | ('v', [ct], pending)
 
     def relin_node(a):
@@ -50,9 +60,35 @@ def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_c
     def map_ct(v, fn):
         return ('v', [fn(c) for c in v[1]], v[2]) if v[0] == 'v' else ('s', fn(v[1]), v[2])
 
+    def run_refreshes(nodes):
+        cts, where = [], []
+        for n in nodes:
+            v = relin_node(G.args(n)[0])
+            group = v[1] if v[0] == 'v' else [v[1]]
+            where.append((n, v[0], len(cts), len(group)))
+            cts += group
+        t = time.perf_counter()
+        fresh = refresh(cts)
+        stats['refresh_seconds'] += time.perf_counter() - t
+        stats['refresh'] += len(cts)
+        stats['refresh_rounds'] += 1
+        for n, kind, i, k in where:
+            val[n] = ('v', list(fresh[i:i + k]), False) if kind == 'v' else ('s', fresh[i], False)
+
+    topo = G.topo(roots)
+    layer = refresh_layers(G, roots)
+    if any(G.op(n) == 'refresh' for n in topo) and refresh is None:
+        raise RuntimeError("This program refreshes ciphertexts, which needs the threshold key holders "
+                           "(threshold CKKS); no refresh function was given.")
+    index = {n: i for i, n in enumerate(topo)}
+    order = sorted(topo, key=lambda n: (layer[n], G.op(n) != 'refresh', index[n]))
     t0 = time.perf_counter()
-    for n in G.topo(roots):
+    for n in order:
         op, args, attr = G.nodes[n]
+        if op == 'refresh':
+            if n not in val:
+                run_refreshes([m for m in order if G.op(m) == 'refresh' and layer[m] == layer[n]])
+            continue
         if op == 'var':
             x = bindings[attr[0]]
             val[n] = ('v', [_raw(c) for c in x], False) if isinstance(x, (list, tuple)) else ('s', _raw(x), False)
