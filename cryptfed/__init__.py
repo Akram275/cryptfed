@@ -64,9 +64,10 @@ class CrypTFed:
                  custom_aggregation: Any = None):
         """
         custom_aggregation: a rule written with @aggregation (cryptfed.compiler).
-            It is compiled into an optimised CKKS graph and the context is sized
-            for it; use it instead of aggregator_name. Requires fhe_scheme
-            'ckks' or 'threshold_ckks' (or use_fhe=False to run it in numpy).
+            It is compiled into an optimised graph for the session's scheme and
+            the context is sized for it; use it instead of aggregator_name.
+            Works with every fhe_scheme (CKKS, BFV, BGV, single-key or
+            threshold), or with use_fhe=False to run it in numpy.
         """
 
         self.model_fn = model_fn
