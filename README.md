@@ -305,6 +305,23 @@ in a single-key context. A value outside the domain gives a wrong result, so the
 domain must be a bound the clients cannot exceed. Comparisons need CKKS:
 BFV/BGV refuse them.
 
+Order statistics over clients are compare-exchange networks of these
+comparisons (Batcher's odd-even merge sort, pruned to the ranks needed):
+`sort(xs)`, `order_stat(xs, k)`, `median(xs)`, `trimmed_mean(xs, trim)`,
+`max_of(xs)` and `min_of(xs)`, entry-wise on model vectors (the
+coordinate-wise median and trimmed mean of Yin et al., 2018) or on per-client
+scalars. A chain written as a loop, `m = maximum(m, c.model)`, is rebuilt as a
+balanced tree. Two values closer than a comparison's resolution come out as a
+blend of the two, which for a median or a trimmed mean costs at most their gap.
+
+```python
+from cryptfed.compiler import aggregation, median
+
+@aggregation(value_bound=0.1)
+def coordinate_median(r):
+    return median([c.model for c in r.clients], domain=(-0.1, 0.1))
+```
+
 Deeper rules (a chain of comparisons, such as the maximum of many clients or a
 median) run under threshold CKKS, where the key holders can refresh a
 ciphertext in one interactive round (OpenFHE's multiparty bootstrapping, about

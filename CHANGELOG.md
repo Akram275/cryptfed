@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Comparisons in custom aggregation rules (CKKS): `absolute`, `sign`, `minimum`, `maximum` and `clip` in `cryptfed.compiler`, also reached through `abs(x)`, `np.abs`, `np.sign`, `np.maximum` and `np.minimum`. Each is lowered to a polynomial circuit valid on a declared domain (or one derived from `value_bound`), with a chosen precision: composite sign polynomials (Cheon, Kim, Kim) or a Chebyshev interpolant of `|x|`, both costed as candidates. `explain()` reports the circuit, its error and depth.
 - Interactive refresh under threshold CKKS (OpenFHE `IntMPBoot*`): `ThresholdChannel.refresh` re-encrypts ciphertexts in one round with all the key holders. The compiler places refreshes in rules deeper than a context (`passes.place_refresh`), costs every context depth against the ring it needs, and the runtime batches independent refreshes into one round. Rules such as the coordinate-wise median of 3 clients now run; single-key CKKS refuses rules deeper than its context, with a hint.
+- Order statistics in custom rules: `sort`, `order_stat`, `median`, `trimmed_mean`, `max_of` and `min_of`, as compare-exchange networks (Batcher's odd-even merge sort for any n, pruned to the ranks needed: the median of 10 values takes 29 compare-exchanges in 10 layers). Chains of `maximum`/`minimum` written as loops are rebuilt as balanced trees.
+
+### Changed
+- Compile time of large graphs (thousands of nodes, e.g. order statistics): scalar fusion ranks alternatives with memoised counts instead of a traversal per alternative (quadratic), duplicate candidate graphs are skipped, and refresh placements are ranked at one context depth before the best two are tried at every depth. The median of 10 clients compiles in about 20 s instead of more than 10 minutes.
 
 ## [0.2.0] - 2026-12-11
 
