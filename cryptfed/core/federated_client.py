@@ -225,6 +225,11 @@ class FederatedClient:
             return cc.GetEvalSumKeyMap(self.secret_key_share.GetKeyTag())
         return cc.MultiEvalSumKeyGen(self.secret_key_share, accumulated_keys, self.public_key_share.GetKeyTag())
 
+    def get_refresh_shares(self, cc: Any, c1_parts: List[Any], randoms: List[Any]) -> List[Any]:
+        """Key holder's part of an interactive refresh (ThresholdChannel.refresh)."""
+        self._require_share()
+        return [cc.IntMPBootDecrypt(self.secret_key_share, c1, a) for c1, a in zip(c1_parts, randoms)]
+
     def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False) -> Any:
         """Partial decryption of one ciphertext with this client's secret share.
 

@@ -76,3 +76,30 @@ class ThresholdChannel:
         shares = [key_holders[0].get_decryption_share(self.cc, ciphertext, lead=True)]
         shares += [client.get_decryption_share(self.cc, ciphertext) for client in key_holders[1:]]
         return shares
+
+    def refresh(self, key_holders: List[Any], ciphertexts: List[Any], joint_public_key: Any) -> List[Any]:
+        """Interactive refresh of CKKS ciphertexts (OpenFHE IntMPBoot*, Mouchet et
+        al.): the same values, encrypted again at the top level, in one round.
+
+        The server sends each key holder the c1 part of every ciphertext and a
+        common random element; each key holder returns masked shares computed
+        with its secret-key share; the server adds them and re-encrypts. Like a
+        decryption, it needs every key holder. Each ciphertext must have 4
+        unused levels (see cryptfed.compiler.passes.REFRESH_SPARE_LEVELS).
+        """
+        if not self.num_parties:
+            raise RuntimeError("Key generation has not been run on this channel.")
+        if len(key_holders) != self.num_parties or len({id(c) for c in key_holders}) != self.num_parties:
+            raise ValueError(f"A refresh needs all {self.num_parties} key holders, got {len(key_holders)}.")
+        cc = self.cc
+        adjusted, randoms, c1s = [], [], []
+        for ct in ciphertexts:
+            adj = cc.IntMPBootAdjustScale(getattr(ct, 'data', ct))
+            c1 = adj.Clone()
+            c1.RemoveElement(0)             # the key holders only need c1
+            adjusted.append(adj)
+            randoms.append(cc.IntMPBootRandomElementGen(joint_public_key))
+            c1s.append(c1)
+        shares = [client.get_refresh_shares(cc, c1s, randoms) for client in key_holders]
+        return [cc.IntMPBootEncrypt(joint_public_key, cc.IntMPBootAdd([s[i] for s in shares]), randoms[i], adj)
+                for i, adj in enumerate(adjusted)]
