@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FHE runs without test data crashed on a forbidden state transition.
 - Bandwidth is measured as the serialized ciphertext size.
 - Packaging: wheels now include all subpackages; `openfhe` is declared; Python >= 3.9.
+- Custom aggregations (found by differential fuzzing against a NumPy reference and by whole sessions under every scheme):
+  - BFV/BGV results could decrypt to garbage: the noise model mispredicted OpenFHE's noise budget (e.g. a slot sum followed by a product, and every threshold session). The setup now verifies the depth by running the rule on worst-case inputs in a throwaway context with the session's parameters and kind of keys, and a round may not exceed the verified noise.
+  - CKKS results could decrypt to garbage when values or added constants at the last level were too large (about 2^17 and 2^8); such programs get a spare level.
+  - The CKKS setup ignored the session's sample counts (a rule scaling by one client's count was sized a level short); BFV/BGV setups now also size for the smallest client of a round.
+  - BFV/BGV weights over many clients were rounded by up to 10%; sample-count weights stay exact fractions (denominators up to 2^32) and other constants keep their significant bits. Rounding above 0.1% is reported.
+  - Rules over about 1000 clients raised `RecursionError`; deep BFV/BGV rules raised `OverflowError` instead of being rejected.
+  - Output bounds use the ranges declared with `poly`/`approx` (the trust rule's bound fell from 6e22 to 16).
+  - numpy functions, non-finite constants and degenerate rules give clear `CompilationError`s; `approx` accepts scalar functions.
 
 ### Removed
 - `secure_trimmed_mean` (a registered stub that always raised), the unused `SecureFedAvg`, the `per_layer` chunking strategy, and `setup.py` (metadata lives in `pyproject.toml`).

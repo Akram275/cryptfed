@@ -380,7 +380,7 @@ class Aggregation:
             raise ValueError("value_bound must be positive.")
         if precision_bits is not None and not 4 <= int(precision_bits) <= 30:
             raise ValueError("precision_bits must be between 4 and 30.")
-        #: BFV/BGV only: bound on |every encrypted input| (models and encrypted metrics)
+        #: bound on |every encrypted input| (models and encrypted metrics); enforced by BFV/BGV
         self.value_bound = float(value_bound)
         #: BFV/BGV only: inputs are quantized to multiples of 2^-precision_bits
         #: (None: the finest of 16, 14, ..., 8 bits that fits the plaintext modulus)
@@ -441,10 +441,13 @@ def aggregation(fn: Callable = None, *, metrics: Optional[Dict[str, str]] = None
     metrics: client metrics the rule reads with c.metric(name), declared as
     'encrypted' (sent encrypted, an Encrypted scalar in the rule) or 'plain'.
 
-    BFV/BGV only (exact fixed-point arithmetic):
     value_bound: every encrypted input (model weights, encrypted metrics) lies in
-        [-value_bound, value_bound]; encryption rejects larger values. The
-        plaintext modulus is sized from it.
+        [-value_bound, value_bound]. BFV/BGV size the plaintext modulus from it
+        and encryption rejects larger values. CKKS uses it to decide whether
+        the outputs need a spare level (CKKS holds values below about 2^17 at
+        the last level of a context).
+
+    BFV/BGV only (exact fixed-point arithmetic):
     precision_bits: inputs are rounded to multiples of 2^-precision_bits. By
         default the compiler picks the finest of 16, 14, 12, 10, 8 that fits.
     """

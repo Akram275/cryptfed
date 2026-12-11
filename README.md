@@ -296,6 +296,17 @@ precision to as coarse as 2^-8 when that is what fits, and rejects rules that
 need more (such as the trust rule above) with a pointer to CKKS. Weighted
 averages, metric-weighted averages and rules with one distance fit;
 `compile_aggregation(rule, n, size, scheme="bfv").explain()` shows the result.
+How much noise BFV/BGV tolerate depends on the moduli OpenFHE picks, so before
+the session the server runs the compiled rule once on worst-case inputs in a
+throwaway context with the session's parameters (and threshold keys under
+`threshold_bfv`/`threshold_bgv`), and keeps the smallest depth at which it
+decrypts exactly with noise to spare.
+
+Under CKKS, `value_bound` decides whether the context needs a spare level: at
+its last level CKKS holds values below about 2^17 and added constants below
+2^8, and decrypts larger ones to garbage without an error. The compiler adds a
+level when the outputs can exceed that range or a large constant is added at
+the last level; `explain()` reports it.
 
 ## Examples
 
