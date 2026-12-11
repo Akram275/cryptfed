@@ -5,10 +5,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import passes
+from . import compare, passes
 from .cost import predict
 from .dsl import Aggregation, CompilationError
-from .integer import MAX_T_BITS, IntegerPlan, execute_integer, lower_integer, output_bounds
+from .integer import MAX_T_BITS, IntegerPlan, execute_integer, intervals, lower_integer, output_bounds
 from .ir import Graph
 from .runtime import execute
 from .cost import op_cost
@@ -168,6 +168,8 @@ def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[
             if last and max(abs(v) for v in coeffs) > add_limit:
                 return True
             load[n] = sum(abs(v) for v in coeffs)
+        elif op == 'barrier':
+            load[n] = load[args[0]]
         if not load[n] < float('inf'):
             load[n] = float('inf')
         # The limits above are those measured; the same wrap shows up in other
@@ -380,13 +382,28 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     # Bounds on the outputs, on the graph as written (where the ranges declared
     # with poly/approx are attached); every candidate computes the same values.
     bounds = output_bounds(G, roots, rule.value_bound, model_size)
+    comparisons = compare.has_comparisons(G, roots)
+    if comparisons and scheme != 'ckks':
+        raise CompilationError(
+            f"Comparisons (minimum, maximum, clip, absolute, sign) need CKKS: {scheme.upper()} would need a "
+            f"small plaintext modulus for them, and the rest of the rule needs a large one. Use scheme='ckks'.")
     if scheme != 'ckks':
         return _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for_depth,
                                 context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits,
                                 bounds, noise_budget_bits, pipeline)
     ring_for_depth = ring_for_depth or default_ring_for_depth()
-    domains = passes.base_domains(G, roots)
-    traced_depth = max(G.depth(r) for r in roots)
+    if comparisons:
+        # Each way of evaluating |x| gives its own graph; all are candidates.
+        ranges = intervals(G, roots, rule.value_bound, model_size, passes.base_domains(G, roots))
+        uses_abs = any(G.op(n) == 'abs' for n in G.topo(roots))
+        lowerings = [(m, *compare.lower(G, roots, m, ranges))
+                     for m in (compare.METHODS if uses_abs else compare.METHODS[:1])]
+    else:
+        lowerings = [(None, roots, [])]
+    domains = {}
+    for _, r, _ in lowerings:
+        domains.update(passes.base_domains(G, r))
+    traced_depth = max(G.depth(r) for r in lowerings[0][1])
     bound = max(bounds)
     large_outputs = not bound <= 2.0 ** CKKS_LAST_LEVEL_BITS
     extra_notes = []
@@ -397,21 +414,25 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                            f"r.total_weight) or lower value_bound if the inputs are smaller.")
     limit = context_depth if context_depth is not None else max_depth
 
-    candidates = _candidates(G, roots)
-    # Polynomials that must be evaluated as Chebyshev series (one per instance).
-    unstable = _unstable_polynomials(G, roots, domains)
+    candidates = []
+    for method, lowered, cmp_notes in lowerings:
+        # Polynomials that must be evaluated as Chebyshev series (one per instance).
+        unstable = _unstable_polynomials(G, lowered, passes.base_domains(G, lowered))
+        prefix = f'cmp[{method}] ' if method else ''
+        for name, r, info in _candidates(G, lowered):
+            candidates.append((prefix + name, r, info, unstable, cmp_notes))
     cache = {}
 
     def bounds():
         # A node's range does not depend on the candidate: compute them once.
         if not cache:
-            every = tuple(dict.fromkeys(x for _, r, _ in candidates for x in r))
+            every = tuple(dict.fromkeys(x for _, r, _, _, _ in candidates for x in r))
             cache.update(_node_bounds(G, every, rule.value_bound, model_size, domains))
         return cache
 
     def search(allow_spare):
         rows, options = [], []
-        for name, r, info in candidates:
+        for name, r, info, unstable, cmp_notes in candidates:
             D = max(G.depth(x) for x in r)
             spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, bounds)))
             unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
@@ -424,7 +445,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                 N, cost, feasible = 0, float('inf'), False
             rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
             if feasible:
-                options.append((cost, D + spare, N, name, r, info, spare))
+                options.append((cost, D + spare, N, name, r, info, spare, cmp_notes))
         return rows, _pick(options)
 
     rows, best = search(True)
@@ -445,9 +466,9 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                                    "CKKS: declare a domain for them (poly(..., domain=...) or approx).")
         raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
                                f"{limit} available.")
-    cost, _, N, name, r, info, range_levels = best
+    cost, _, N, name, r, info, range_levels, cmp_notes = best
     D = max(G.depth(x) for x in r)
-    raw_notes = list(tracer.notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
+    raw_notes = list(tracer.notes) + list(cmp_notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
                                       for p in info] + extra_notes
     notes = []
     for note in dict.fromkeys(raw_notes):
