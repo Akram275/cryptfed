@@ -16,6 +16,13 @@ from .cost import op_cost
 # Power-basis evaluators lose all precision above this degree (measured: degree 31
 # gives errors of 1e-3 to 0.4); higher degrees use Horner or Chebyshev.
 MAX_POWER_BASIS_DEGREE = 15
+#: Monomial-basis evaluation (Horner, Estrin, Paterson-Stockmeyer, as written)
+#: of a polynomial whose variable ranges up to M loses precision as M^degree
+#: grows: measured errors are about 1e-12 * M^degree (3e-7 for M^d = 8e4, 4e-4
+#: for 3e8, wrong values or decryption failures beyond), whatever the order of
+#: evaluation, while OpenFHE's Chebyshev series stays at 1e-9. Above this
+#: magnitude only Chebyshev evaluation is accepted.
+MAX_POWER_MAGNITUDE = 2.0 ** 20
 SCHEMES = ('ckks', 'bfv', 'bgv')
 #: Input precisions tried for BFV/BGV, finest first.
 INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
@@ -48,6 +55,37 @@ COST_TIE = 1.10
 MAX_CONSTANT_ERROR = 1e-3
 
 
+def _maximal_polynomials(G, roots):
+    """poly_reps and the nodes that are maximal polynomials of one base (roots,
+    and arguments whose consumer is a polynomial of another base)."""
+    rep = passes.poly_reps(G, roots)
+    maximal = set(roots)
+    for n in G.topo(roots):
+        for a in G.nodes[n][1]:
+            if rep.get(a, (None,))[0] != rep[n][0]:
+                maximal.add(a)
+    return rep, maximal
+
+
+def _unstable_polynomials(G, roots, domains) -> int:
+    """How many polynomials of the traced rule only Chebyshev evaluates accurately:
+    degree above MAX_POWER_BASIS_DEGREE, or powers of the variable beyond
+    MAX_POWER_MAGNITUDE on its declared domain."""
+    rep, maximal = _maximal_polynomials(G, roots)
+    count = 0
+    for n in maximal:
+        b, cs = rep.get(n, (None, ()))
+        if b is None or b == n or b not in domains or not G.enc(n):
+            continue
+        degree = len(np.trim_zeros(np.asarray(cs, dtype=float), 'b')) - 1
+        if not 3 <= degree <= passes.MAX_SYNTH_DEGREE:
+            continue
+        lo, hi = domains[b]
+        if degree > MAX_POWER_BASIS_DEGREE or max(abs(lo), abs(hi)) ** degree > MAX_POWER_MAGNITUDE:
+            count += 1
+    return count
+
+
 def _node_bounds(G, roots, value_bound: float, model_size: int, domains=None):
     """Value range of every node. Interval arithmetic alone is loose on
     rewritten polynomials (Estrin, Paterson-Stockmeyer), so the output of a
@@ -56,13 +94,7 @@ def _node_bounds(G, roots, value_bound: float, model_size: int, domains=None):
     from .dsl import polynomial_range
     from .integer import intervals
     dom = dict(domains or {})
-    rep = passes.poly_reps(G, roots)
-    order = G.topo(roots)
-    maximal = set(roots)
-    for n in order:
-        for a in G.nodes[n][1]:
-            if rep.get(a, (None,))[0] != rep[n][0]:
-                maximal.add(a)
+    rep, maximal = _maximal_polynomials(G, roots)
     extra = {}
     for n in maximal:
         b, cs = rep.get(n, (None, ()))
@@ -283,7 +315,7 @@ class CompiledAggregation:
         for cand in ranked[:10]:
             flag = '' if cand['feasible'] else '  [' + cand.get('reason', 'exceeds the context depth') + ']'
             if cand.get('unsafe'):
-                flag = '  [skipped: power basis above degree %d]' % MAX_POWER_BASIS_DEGREE
+                flag = '  [skipped: power basis unstable at this degree or domain]'
             lines.append(f"    {cand['pipeline']:<32} {cand['depth']:>3} {cand['ring']:>7} "
                          f"{cand['cost'] / 1000:>8.2f}{flag}")
         return '\n'.join(lines)
@@ -366,6 +398,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     limit = context_depth if context_depth is not None else max_depth
 
     candidates = _candidates(G, roots)
+    # Polynomials that must be evaluated as Chebyshev series (one per instance).
+    unstable = _unstable_polynomials(G, roots, domains)
     cache = {}
 
     def bounds():
@@ -380,7 +414,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         for name, r, info in candidates:
             D = max(G.depth(x) for x in r)
             spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, bounds)))
-            unsafe = any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
+            unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
+                      or sum(p['method'] == 'cheb' for p in info) < unstable)
             feasible = not unsafe and D + spare <= limit
             try:
                 N = ring_dim or ring_for_depth(max(D + spare, 1))
@@ -404,7 +439,10 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
             f"metrics and weights on the scale they had there (e.g. normalise them), or lower value_bound "
             f"if the inputs are smaller.")
     if best is None:
-        need = min(r['depth'] for r in rows if not r['unsafe'])
+        need = min((r['depth'] for r in rows if not r['unsafe']), default=None)
+        if need is None:
+            raise CompilationError("Every evaluation of the rule's polynomials is numerically unstable under "
+                                   "CKKS: declare a domain for them (poly(..., domain=...) or approx).")
         raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
                                f"{limit} available.")
     cost, _, N, name, r, info, range_levels = best

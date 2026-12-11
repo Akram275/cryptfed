@@ -306,6 +306,26 @@ def test_a_round_beyond_the_verified_noise_is_refused():
         agg.run_round(models, [1.0, 1.0, 2.0], ['a', 'b', 'c'], [{}, {}, {}], None, 10, m)
 
 
+def test_polynomial_on_a_wide_domain_is_evaluated_stably():
+    # exp(-t/16) on [0, 64]: the powers t^k reach 64^7 ~ 4e12, and every
+    # monomial-basis evaluation (Estrin, Paterson-Stockmeyer, Horner) decrypted
+    # with errors around 1, without any warning. Only a Chebyshev series is
+    # accurate there.
+    from cryptfed.fhe import CKKSManager
+    f = lambda t: np.exp(-t / 16)
+    rule = aggregation(lambda r: approx(f, r.clients[0].model, domain=(0, 64), degree=7), value_bound=64.0)
+    size = 2048
+    m = CKKSManager()
+    agg = CompiledAggregator(rule)
+    program = agg.prepare(1, size, m)
+    assert 'cheb' in program.pipeline
+    m.generate_crypto_context_and_keys()
+    t = np.linspace(0, 64, size)
+    out, _ = agg.run_round([m.encrypt(m.split_vector(t), 'c')], [1.0], ['a'], [{}], None, size, m)
+    fit = np.polynomial.chebyshev.Chebyshev.interpolate(f, 7, domain=[0, 64])
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(out), size), fit(t), atol=1e-6)
+
+
 def test_declared_domains_survive_the_rebalancing_of_sums():
     # A function of the distance to the mean of 4+ clients: rebalancing the sum
     # rebuilt the node the domain was declared on, so the rule lost its range

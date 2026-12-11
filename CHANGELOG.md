@@ -37,6 +37,8 @@ This release breaks compatibility: the FHE graph API is replaced by `cryptfed.co
   - Rules over about 1000 clients raised `RecursionError`; deep BFV/BGV rules raised `OverflowError` instead of being rejected.
   - Output bounds use the ranges declared with `poly`/`approx` (the trust rule's bound fell from 6e22 to 16).
   - numpy functions, non-finite constants and degenerate rules give clear `CompilationError`s; `approx` accepts scalar functions.
+  - Polynomials on wide domains (e.g. degree 15 on [0, 16], or degree 7 on [0, 64]) decrypted to wrong values or failed: every monomial-basis evaluation loses precision as max|x|^degree grows. Above 2^20 they are now evaluated as Chebyshev series.
+  - Ranges declared with `approx`/`poly` on a function of a sum over 4+ clients were lost when the sum was rebalanced (bounds of ~1e75, no Chebyshev evaluation).
 
 ### Removed
 - `secure_trimmed_mean` (a registered stub that always raised), the unused `SecureFedAvg`, the `per_layer` chunking strategy, and `setup.py` (metadata lives in `pyproject.toml`).
