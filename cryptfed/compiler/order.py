@@ -15,6 +15,13 @@ The values are entry-wise: for model vectors every coordinate is sorted
 independently (the coordinate-wise median of Yin et al., ICML 2018); for
 scalars (e.g. one score per client) it is an ordinary sort.
 
+Networks on scalars (one value per client: distances, scores) are only
+recorded while tracing (netout nodes). lower_networks then batches the
+networks that have the same shape and no dependence on each other, such as
+Krum's n score networks, into one network on packed ciphertexts (one network
+per slot): n networks cost the comparisons of one, plus one level to pack
+the inputs and one to extract each output.
+
 Errors: every comparison is exact up to precision * (hi - lo) / 2, and a value
 goes through at most one comparison per layer of the network, so the error of
 an output is at most (layers) * precision * (hi - lo) / 2. Near ties are where
@@ -22,9 +29,10 @@ it is reached: two values closer than the comparison's resolution come out as
 a blend of the two, which for a median or a trimmed mean costs at most their gap.
 """
 import functools
-from typing import List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
-from .dsl import CompilationError, Encrypted, _domain, _extreme2, _precision, _span, _tree
+from .dsl import (CompilationError, DividedResult, Encrypted, _domain, _extreme2, _need, _precision, _span,
+                  _tree, divide_at_decryption, sign)
 
 
 @functools.lru_cache(maxsize=None)
@@ -70,22 +78,34 @@ def _values(xs, what):
     return xs
 
 
-def _network(xs, outputs: Sequence[int], domain, precision, what):
-    """Sorted wires at the given ranks (0 = smallest)."""
-    xs = _values(xs, what)
-    n = len(xs)
-    span, p = _span(domain, what), _precision(precision, what)
-    wires = list(xs)
-    # Prune backwards: a comparator is needed if a later needed wire depends on it.
-    layers = batcher_network(n)
+def pruned_network(n: int, outputs) -> List[List[Tuple[int, int]]]:
+    """Batcher's network for n wires, keeping only the comparators that the
+    wires `outputs` depend on (backwards from the outputs)."""
     needed = set(outputs)
     keep = []
-    for layer in reversed(layers):
+    for layer in reversed(batcher_network(n)):
         kept = [(i, j) for i, j in layer if i in needed or j in needed]
         for i, j in kept:
             needed |= {i, j}
         keep.append(kept)
     keep.reverse()
+    return keep
+
+
+def _network(xs, outputs: Sequence[int], domain, precision, what):
+    """Sorted wires at the given ranks (0 = smallest)."""
+    xs = _values(xs, what)
+    n = len(xs)
+    span, p = _span(domain, what), _precision(precision, what)
+    t = next(x for x in xs if isinstance(x, Encrypted))._t
+    if next(x for x in xs if isinstance(x, Encrypted)).shape == 'scalar':
+        # recorded, built (and batched with similar networks) by lower_networks
+        G = t.G
+        nodes = [x.node if isinstance(x, Encrypted) else G.const(float(x)) for x in xs]
+        lo, hi = span if span is not None else (None, None)
+        return [Encrypted(t, G.netout(nodes, k, lo, hi, p)) for k in outputs]
+    wires = list(xs)
+    keep = pruned_network(n, outputs)
     for layer in keep:
         for i, j in layer:
             a, b = wires[i], wires[j]
@@ -95,7 +115,6 @@ def _network(xs, outputs: Sequence[int], domain, precision, what):
             if not isinstance(a, Encrypted):
                 a, b = b, a
             wires[i], wires[j] = _extreme2(-1, a, b, span, p), _extreme2(1, a, b, span, p)
-    t = next(x for x in xs if isinstance(x, Encrypted))._t
     t.notes.append(f"{what} of {n} values: {sum(len(layer) for layer in keep)} compare-exchanges in "
                    f"{sum(1 for layer in keep if layer)} layers")
     return [wires[k] for k in outputs]
@@ -167,3 +186,179 @@ def min_of(xs, domain=None, precision: float = 1e-3) -> Encrypted:
     if len(xs) == 1:
         return xs[0]
     return _tree(-1, xs, _span(domain, 'min_of'), _precision(precision, 'min_of'))
+
+
+# ------------------------------------------------------------------ selection (Krum)
+def _weights(scores, threshold, span_hi, width, tolerance, lo, what):
+    """1 where score <= threshold - tolerance / 4, 0 where score >= threshold +
+    tolerance / 4: one packed sign, then one extraction per score."""
+    t = scores[0]._t
+    G = t.G
+    packed = Encrypted(t, G.pack([s.node for s in scores], pad=lo))
+    gap = (tolerance / 4) / span_hi
+    if not 0 < gap < 1:
+        raise CompilationError(f"{what}: tolerance {tolerance:g} must be smaller than twice the score range.")
+    st = sign(threshold - packed, domain=(-span_hi, span_hi), precision=gap)
+    w = st * 0.5 + 0.5
+    return [Encrypted(t, G.extract(w.node, g)) for g in range(len(scores))]
+
+
+def _score_domain(scores, domain, tolerance, what):
+    scores = list(scores)
+    if len(scores) < 2:
+        raise CompilationError(f"{what} needs at least two scores.")
+    for x in scores:
+        _need(x, what)
+        if x.shape != 'scalar':
+            raise CompilationError(f"{what} compares scalars (one score per client), not model vectors.")
+    if domain is None:
+        raise CompilationError(f"{what} needs domain=(lo, hi), a bound on the scores: the comparisons "
+                               f"and the tolerance are relative to it.")
+    lo, hi = _domain(domain, what)
+    tolerance = float(tolerance)
+    if not tolerance > 0:
+        raise CompilationError(f"{what}: tolerance must be positive.")
+    return scores, lo, hi, tolerance
+
+
+def _cmp_precision(precision, tolerance, lo, hi):
+    """Error of each comparison of the threshold's network: an eighth of the
+    tolerance, unless a finer precision is asked for."""
+    p = min(1e-3, tolerance / (8 * (hi - lo) / 2)) if precision is None else float(precision)
+    return max(p, 1e-6)
+
+
+def argmin(scores, tolerance: float, domain=None, precision=None) -> List[Encrypted]:
+    """Selection weights for the smallest score (Krum): about 1 for the scores
+    within tolerance / 4 of the minimum, 0 for those more than 3/4 tolerance
+    above it, and a partial weight in between, so near-tied scores share the
+    selection instead of one being picked at random. Use with select().
+
+    domain = (lo, hi) bounds the scores (required). precision: error of each
+    comparison finding the minimum (default: tolerance / 8)."""
+    scores, lo, hi, tol = _score_domain(scores, domain, tolerance, 'argmin')
+    p = _cmp_precision(precision, tol, lo, hi)
+    m = order_stat(scores, 0, domain=(lo, hi), precision=p)
+    return _weights(scores, m + tol / 2, (hi - lo) + tol, hi - lo, tol, lo, 'argmin')
+
+
+def smallest(scores, k: int, tolerance: float, domain=None, precision=None) -> List[Encrypted]:
+    """Selection weights for the k smallest scores (Multi-Krum): 1 for the
+    scores up to the k-th smallest (within tolerance / 4), 0 for those more than
+    3/4 tolerance above it. Near ties at the k-th place share the selection, so
+    the weights may add up to more than k. See argmin()."""
+    scores, lo, hi, tol = _score_domain(scores, domain, tolerance, 'smallest')
+    k = int(k)
+    if not 1 <= k <= len(scores):
+        raise CompilationError(f"smallest: k must be between 1 and {len(scores)}.")
+    if k == len(scores):
+        return [Encrypted(scores[0]._t, scores[0]._t.G.const(1.0)) for _ in scores]
+    p = _cmp_precision(precision, tol, lo, hi)
+    kth = order_stat(scores, k - 1, domain=(lo, hi), precision=p)
+    return _weights(scores, kth + tol / 2, (hi - lo) + tol, hi - lo, tol, lo, 'smallest')
+
+
+def select(weights, values) -> DividedResult:
+    """sum_i w_i v_i / sum_i w_i: the weighted mean of the selected values
+    (divided after decryption, see divide_at_decryption)."""
+    weights, values = list(weights), list(values)
+    if len(weights) != len(values) or not weights:
+        raise CompilationError("select needs one weight per value.")
+    num = sum((w * v for w, v in zip(weights[1:], values[1:])), weights[0] * values[0])
+    den = sum(weights[1:], weights[0])
+    if not isinstance(den, Encrypted):
+        return num * (1.0 / float(den))
+    return divide_at_decryption(num, den)
+
+
+# ------------------------------------------------------------------ lowering
+#: Batch independent networks of the same shape into packed ciphertexts (off:
+#: every network runs on its own scalars; for comparisons)
+BATCH_NETWORKS = True
+
+
+def _compare_exchange(G, a, b, lo, hi, p):
+    s = G.mul(G.add(a, b), G.const(0.5))
+    d = G.compare('abs', G.sub(a, b), lo, hi, p, 0.5)
+    return G.sub(s, d), G.add(s, d)
+
+
+def lower_networks(G, roots):
+    """Build the networks recorded as netout nodes. Networks with the same
+    number of inputs, domain and precision, none of which depends on another,
+    run as one network on packed ciphertexts. Returns (roots, notes)."""
+    topo = G.topo(roots)
+    if not any(G.op(n) == 'netout' for n in topo):
+        return roots, []
+    gen = {}
+    for n in topo:
+        gen[n] = max((gen[a] for a in G.args(n)), default=0) + (G.op(n) == 'netout')
+    index = {n: i for i, n in enumerate(topo)}
+    order = sorted(topo, key=lambda n: (gen[n], G.op(n) != 'netout', index[n]))
+    groups: Dict[tuple, Dict[tuple, set]] = {}
+    for n in topo:
+        if G.op(n) == 'netout':
+            rank, lo, hi, p = G.attr(n)
+            key = (gen[n], len(G.args(n)), lo, hi, p) + (() if BATCH_NETWORKS else (G.args(n),))
+            groups.setdefault(key, {}).setdefault(G.args(n), set()).add(rank)
+    new, built, notes = {}, {}, []
+    for n in order:
+        op, args, attr = G.nodes[n]
+        if op == 'netout':
+            key = (gen[n], len(args), attr[1], attr[2], attr[3]) + (() if BATCH_NETWORKS else (args,))
+            if key not in built:
+                built[key] = _build_group(G, key, groups[key], new, notes)
+            new[n] = built[key][(args, attr[0])]
+        elif args:
+            new[n] = G.rebuild(op, [new[a] for a in args], attr)
+        else:
+            new[n] = n
+    return merge_extracts(G, tuple(new[r] for r in roots)), notes
+
+
+def _build_group(G, key, members, new, notes):
+    _, n, lo, hi, p = key[:5]
+    ranks = sorted(set().union(*members.values()))
+    layers = pruned_network(n, ranks)
+    comparators = sum(len(layer) for layer in layers)
+    depth_layers = sum(1 for layer in layers if layer)
+    nets = list(members)
+    if len(nets) == 1:
+        wires = [new[a] for a in nets[0]]
+    else:
+        # one network per slot
+        wires = [G.pack([new[net[w]] for net in nets], 0.0) for w in range(n)]
+    for layer in layers:
+        for i, j in layer:
+            wires[i], wires[j] = _compare_exchange(G, wires[i], wires[j], lo, hi, p)
+    out = {}
+    for g, net in enumerate(nets):
+        for k in members[net]:
+            out[(net, k)] = wires[k] if len(nets) == 1 else G.extract(wires[k], g)
+    what = f"{len(nets)} networks of {n} values, batched in one ciphertext" if len(nets) > 1 else \
+        f"a network of {n} values"
+    notes.append(f"{what}: {comparators} compare-exchanges in {depth_layers} layers")
+    return out
+
+
+def merge_extracts(G, roots):
+    """Extraction is linear: extract(P, g) + extract(Q, g) = extract(P + Q, g).
+    Sums of the outputs of batched networks (Krum's scores) then cost one
+    extraction per network. Only extractions used by nothing else are merged,
+    so no extraction is duplicated (negations and constant factors stay
+    outside: they cost nothing on the extracted value)."""
+    users = G.users(roots)
+    new = {}
+    for n in G.topo(roots):
+        op, args, attr = G.nodes[n]
+        if not args:
+            new[n] = n
+            continue
+        a = [new[x] for x in args]
+        if (op == 'add' and all(G.op(x) == 'extract' for x in a) and G.attr(a[0]) == G.attr(a[1])
+                and all(len(users.get(x, ())) == 1 for x in args)):
+            r = G.extract(G.add(G.args(a[0])[0], G.args(a[1])[0]), G.attr(a[0])[0])
+        else:
+            r = G.rebuild(op, a, attr)
+        new[n] = r
+    return tuple(new[r] for r in roots)

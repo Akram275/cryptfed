@@ -10,6 +10,7 @@ from .cost import predict
 from .dsl import Aggregation, CompilationError
 from .integer import MAX_T_BITS, IntegerPlan, execute_integer, intervals, lower_integer, output_bounds
 from .ir import Graph
+from .order import lower_networks
 from .runtime import execute
 from .cost import op_cost
 
@@ -177,6 +178,10 @@ def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[
             load[n] = load[args[0]]
         elif op == 'refresh':
             load[n] = 0.0                   # encrypted afresh: no constant left in the encoding
+        elif op == 'pack':
+            load[n] = max([load.get(a, abs(G.cval(a)) if G.is_const(a) else 0.0) for a in args]) + abs(attr[0])
+        elif op == 'extract':
+            load[n] = load[args[0]]
         if not load[n] < float('inf'):
             load[n] = float('inf')
         # The limits above are those measured; the same wrap shows up in other
@@ -402,6 +407,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     if not all(G.enc(r) for r in roots):
         raise CompilationError("The returned model does not depend on any encrypted input.")
     roots = passes.balance_sums(G, roots)
+    roots, network_notes = lower_networks(G, roots)
+    tracer.notes.extend(network_notes)
     # Bounds on the outputs, on the graph as written (where the ranges declared
     # with poly/approx are attached); every candidate computes the same values.
     bounds = output_bounds(G, roots, rule.value_bound, model_size)
