@@ -124,8 +124,11 @@ def intervals(G, roots, value_bound: float, model_size: int,
             # |T_k| <= 1 on the series' domain
             b = float(sum(abs(c) for c in attr[0]))
             r = (-b, b)
-        elif op in ('barrier', 'refresh'):
+        elif op in ('barrier', 'refresh', 'extract'):
             r = iv[args[0]]
+        elif op in ('pack', 'netout'):
+            ends = [iv[a] for a in args] + ([(attr[0], attr[0])] if op == 'pack' else [])
+            r = (min(e[0] for e in ends), max(e[1] for e in ends))
         elif op in ('abs', 'sign'):
             lo, hi = iv[args[0]]
             if attr[0] is not None:

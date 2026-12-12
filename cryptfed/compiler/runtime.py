@@ -75,6 +75,19 @@ def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_c
         for n, kind, i, k in where:
             val[n] = ('v', list(fresh[i:i + k]), False) if kind == 'v' else ('s', fresh[i], False)
 
+    masks = {}
+
+    def mask(key, values):
+        """A plaintext vector (one-hot mask or padding), encoded once."""
+        if key not in masks:
+            masks[key] = cc.MakeCKKSPackedPlaintext([float(v) for v in values])
+        return masks[key]
+
+    def onehot(g):
+        v = np.zeros(slot_count)
+        v[g] = 1.0
+        return mask(('onehot', g), v)
+
     topo = G.topo(roots)
     layer = refresh_layers(G, roots)
     if any(G.op(n) == 'refresh' for n in topo) and refresh is None:
@@ -127,6 +140,27 @@ def execute(G, roots: Tuple[int, ...], bindings: Dict[str, Any], cc: Any, slot_c
             val[n] = ('s', cc.EvalSum(acc, slot_count), False)
         elif op == 'barrier':
             val[n] = val[args[0]]
+        elif op == 'pack':
+            # sum_g onehot_g * a_g, plus the plaintext part (constants, padding)
+            plain = np.full(slot_count, attr[0])
+            plain[:len(args)] = 0.0
+            acc = None
+            for g, a in enumerate(args):
+                v = val[a]
+                if v[0] == 'c':
+                    plain[g] = v[1]
+                    continue
+                term = cc.EvalMult(relin_node(a)[1], onehot(g))
+                acc = term if acc is None else cc.EvalAdd(acc, term)
+            stats['ptct'] += sum(1 for a in args if val[a][0] != 'c')
+            if np.any(plain != 0.0):
+                acc = cc.EvalAdd(acc, mask(('plain', n), plain))
+            val[n] = ('s', acc, False)
+        elif op == 'extract':
+            v = relin_node(args[0])
+            stats['ptct'] += 1
+            stats['sums'] += 1
+            val[n] = ('s', cc.EvalSum(cc.EvalMult(v[1], onehot(attr[0])), slot_count), False)
         elif op == 'cheb':
             v = relin_node(args[0])
             coeffs, lo, hi = attr

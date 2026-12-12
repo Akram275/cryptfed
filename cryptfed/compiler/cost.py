@@ -62,6 +62,13 @@ def predict(G, roots, ring_dim, model_size, context_depth=None):
                 pending.add(n)
         elif op == 'refresh':
             total += k * op_cost('refresh', ring_dim, D + 1)
+        elif op == 'pack':
+            m = sum(1 for a in args if G.enc(a))
+            total += m * (op_cost('ptct', ring_dim, limbs) + op_cost('add', ring_dim, limbs))
+            if any(x in pending for x in args):
+                total += m * op_cost('relin', ring_dim, limbs)
+        elif op == 'extract':
+            total += op_cost('ptct', ring_dim, limbs) + math.log2(slots) * op_cost('rot', ring_dim, limbs)
         elif op == 'sumslots':
             kin = chunks if G.shape(args[0]) == 'vec' else 1
             total += (kin - 1) * op_cost('add', ring_dim, limbs)

@@ -19,9 +19,18 @@ Node kinds
                                   (compare.lower replaces both by polynomials)
     refresh  (a,)                 the same value at depth 0: one interactive round with the
                                   key holders (threshold CKKS), placed by passes.place_refresh
+    pack     (a_0, .., a_m-1) + (pad,)   scalars -> one ciphertext with a_g in slot g and pad
+                                  in the other slots (a product by one-hot masks: one level)
+    extract  (p,) + (g,)          slot g of a packed value, in every slot (mask, slot sum)
+    netout   (x_0, .., x_n-1) + (rank, lo, hi, precision)   the rank-th smallest of the
+                                  scalars x, before order.lower_networks builds the network
 
 Shapes: 'vec' is model-sized and split into ciphertext chunks when executed;
-'scal' is one ciphertext holding the same value in every slot.
+'scal' is one ciphertext holding the same value in every slot; 'pack' is one
+ciphertext holding one value per slot (per client, say). Element-wise
+operations work on all three; a scalar combined with a packed value applies
+to every slot.
+
 
 Depth follows CKKS with FLEXIBLEAUTO rescaling: every multiplication by a
 ciphertext or by a plaintext constant other than +-1 consumes one level.
@@ -127,6 +136,17 @@ class Graph:
         self.domains[n] = (float(lo), float(hi))
         return n
 
+    def pack(self, args, pad=0.0):
+        return self.mk('pack', tuple(args), (float(pad),))
+
+    def extract(self, p, g):
+        return self.mk('extract', (p,), (int(g),))
+
+    def netout(self, args, rank, lo, hi, precision):
+        lo = None if lo is None else float(lo)
+        hi = None if hi is None else float(hi)
+        return self.mk('netout', tuple(args), (int(rank), lo, hi, float(precision)))
+
     def refresh(self, a):
         return a if self.op(a) == 'refresh' or not self.enc(a) else self.mk('refresh', (a,))
 
@@ -164,10 +184,13 @@ class Graph:
             op, args, attr = self.nodes[n]
             if op == 'var':
                 s = attr[1]
-            elif op in ('const', 'sumslots'):
+            elif op in ('const', 'sumslots', 'extract', 'netout'):
                 s = 'scal'
+            elif op == 'pack':
+                s = 'pack'
             else:
-                s = 'vec' if any(self.shape(a) == 'vec' for a in args) else 'scal'
+                shapes = {self.shape(a) for a in args}
+                s = 'vec' if 'vec' in shapes else 'pack' if 'pack' in shapes else 'scal'
             self._shape[n] = s
         return s
 
@@ -218,8 +241,10 @@ class Graph:
             op, args, attr = self.nodes[n]
             if op in ('var', 'const', 'refresh'):
                 d = 0
-            elif op in ('add', 'neg', 'sumslots', 'barrier', 'abs', 'sign'):
-                # (abs and sign: placeholders until compare.lower replaces them)
+            elif op in ('pack', 'extract'):
+                d = max((self.depth(a) for a in args if self.enc(a)), default=0) + 1     # one mask product
+            elif op in ('add', 'neg', 'sumslots', 'barrier', 'abs', 'sign', 'netout'):
+                # (abs, sign, netout: placeholders until they are lowered)
                 d = max(self.depth(a) for a in args if self.enc(a)) if self.enc(n) else 0
             elif op == 'mul':
                 a, b = args
@@ -288,6 +313,12 @@ class Graph:
                 c['cheb'] += k
             elif op == 'refresh':
                 c['refresh'] += k
+            elif op == 'pack':
+                c['ptct'] += sum(1 for a in args if self.enc(a))
+                c['add'] += len(args)
+            elif op == 'extract':
+                c['ptct'] += 1
+                c['sums'] += 1
         if c['refresh']:
             c['refresh_rounds'] = max(refresh_layers(self, root).values(), default=0)
         return c
@@ -320,6 +351,12 @@ class Graph:
                 v = attr[3] * np.abs(val[args[0]])
             elif op == 'sign':
                 v = attr[3] * np.sign(val[args[0]])
+            elif op == 'pack':
+                v = np.array([float(val[a]) for a in args])
+            elif op == 'extract':
+                v = float(np.asarray(val[args[0]])[attr[0]])
+            elif op == 'netout':
+                v = float(np.sort([float(val[a]) for a in args])[attr[0]])
             val[n] = v
         if isinstance(root, tuple):
             return tuple(val[r] for r in root)
