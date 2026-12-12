@@ -204,6 +204,12 @@ def fold(G, roots):
         elif op == 'barrier':
             # the constant stays outside: the barrier's range is declared for its own value
             r = leaf_scale(G, G.barrier(emit(args[0], 1.0), *attr), c)
+        elif op == 'extract':
+            # (the constant stays outside: one extraction per slot, whatever
+            # constants its users apply)
+            r = leaf_scale(G, G.extract(emit(args[0], 1.0), attr[0]), c)
+        elif op == 'pack':
+            r = leaf_scale(G, G.pack([emit(a, 1.0) for a in args], *attr), c)
         else:
             r = leaf_scale(G, n, c)
         memo[key] = r
@@ -408,10 +414,13 @@ def place_refresh(G, roots, context_depth: int):
         ins = [G.depth(a) for a in G.args(n) if G.enc(a)]
         return G.depth(n) - max(ins) if ins else 0
 
-    # longest chain of levels from (after) n to an output
-    tail = {}
+    # longest chain of levels from (after) n to an output, and to the next
+    # barrier (the end of a polynomial step, see compare.py)
+    tail, stage = {}, {}
     for n in reversed(order):
         tail[n] = max((tail[u] + levels_of(u) for u in users.get(n, ())), default=0)
+        stage[n] = max((levels_of(u) + (0 if G.op(u) == 'barrier' else stage[u]) for u in users.get(n, ())),
+                       default=0)
 
     new = {}
     for n in order:
@@ -420,7 +429,12 @@ def place_refresh(G, roots, context_depth: int):
             new[n] = n
             continue
         m = G.rebuild(op, [new[a] for a in args], attr)
-        if G.enc(m) and G.depth(m) > budget and G.depth(m) + tail[n] > context_depth:
+        if (op == 'barrier' and G.enc(m) and 0 < G.depth(m) <= budget and G.depth(m) + stage[n] > budget
+                and G.depth(m) + tail[n] > context_depth and stage[n] <= budget):
+            # A polynomial step starts here and would not fit: refresh its one
+            # input, rather than the several powers of it the step computes.
+            m = G.refresh(m)
+        elif G.enc(m) and G.depth(m) > budget and G.depth(m) + tail[n] > context_depth:
             margs = G.args(m)
             step = levels_of(m)
             if step > budget:

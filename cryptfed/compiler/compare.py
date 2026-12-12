@@ -130,13 +130,23 @@ def finest():
 
 
 # ------------------------------------------------------------------ lowering
+#: Domains [-M, M] with M in this range are normalised by the first step's
+#: coefficients (c_k / M^k); wider or narrower ones by one product with 1/M
+#: first, which keeps every step's polynomial on [-1, 1], where the power basis
+#: is stable (M^7 beyond 2^20 forced Chebyshev series, one level more per step).
+INLINE_NORMALISATION = (0.5, 2.0)
+
+
 def _sign_circuit(G, x, M: float, j: int, out_scale: float = 1.0):
-    """out_scale * sign(x / M), x in [-M, M], as j g-steps and F_STEPS f-steps."""
+    """out_scale * sign(x / M), x in [-M, M], as j g-steps and F_STEPS f-steps.
+    Every step's input is a barrier: the steps are not composed, and a refresh
+    (passes.place_refresh) goes on the one input of a step."""
     steps = [_G3] * j + [_F3] * F_STEPS
-    y = x
+    inline = INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
+    y = G.barrier(x, -M, M) if inline else G.barrier(G.mul(x, G.const(1.0 / M)), -1.0, 1.0)
     for i, c in enumerate(steps):
         c = np.array(c, dtype=float)
-        if i == 0:
+        if i == 0 and inline:
             c = c / M ** np.arange(len(c))          # the normalisation rides on the coefficients
         last = i == len(steps) - 1
         if last:
@@ -182,6 +192,7 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
                     raise CompilationError(f"sign: precision {precision:g} is finer than the finest supported "
                                            f"({finest()[1]:.1e} of the domain).")
                 j, gap, depth = pick
+                depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
                 _declare(G, x, M)
                 r = _sign_circuit(G, x, M, j, scale)
                 notes.append(f"sign on [-{M:.3g}, {M:.3g}] by g3^{j} f3^{F_STEPS} (depth {depth}): exact for "
@@ -195,6 +206,8 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
                     raise CompilationError(f"absolute value: precision {precision:g} is finer than the finest "
                                            f"supported ({finest()[0]:.1e} of the domain).")
                 p, err, depth = pick
+                if use == 'composite':
+                    depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
                 _declare(G, x, M)
                 if use == 'composite':
                     r = G.mul(x, _sign_circuit(G, x, M, p, scale))
