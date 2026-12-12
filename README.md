@@ -392,24 +392,19 @@ instead of returning a wrong model.
 
 ## Examples
 
-### Level 1: Basic Examples
-- [`basic_mnist.py`](examples/level_1_basic/basic_mnist.py) - Simple MNIST federated learning
-- [`basic_cifar10.py`](examples/level_1_basic/basic_cifar10.py) - CIFAR-10 with CNN
-- [`basic_tabular.py`](examples/level_1_basic/basic_tabular.py) - Tabular data example
+The [examples](examples/README.md) are use cases that double as experiments:
 
-### Level 2: Intermediate Examples  
-- [`threshold_fhe_mnist.py`](examples/level_2_intermediate/threshold_fhe_mnist.py) - Threshold cryptography
-- [`fhe_schemes_comparison.py`](examples/level_2_intermediate/fhe_schemes_comparison.py) - Compare FHE schemes
+- [`quickstart.py`](examples/quickstart.py) - encrypted FedAvg under CKKS in 30 lines
+- [`fhe_schemes.py`](examples/fhe_schemes.py) - BFV, BGV and CKKS, single-key and threshold, and where the cost goes
+- [`noniid_cifar10.py`](examples/noniid_cifar10.py) - 20 label-skewed clients on CIFAR-10: FedAvg, FedAvgM, FedProx and an encrypted loss-weighted rule
+- [`income_fairness.py`](examples/income_fairness.py) - 20 US states predict income, weighted by an encrypted fairness metric (threshold CKKS)
+- [`robust_aggregation.py`](examples/robust_aggregation.py) - encrypted median, trimmed mean and Krum against malicious clients
+- [`client_quality.py`](examples/client_quality.py) - clients with noisy labels down-weighted by their encrypted validation loss (CKKS, BFV, BGV)
+- [`scaling.py`](examples/scaling.py) - cost for models of 16k to 2M parameters and 10 to 100 clients
+- [`write_a_rule.py`](examples/write_a_rule.py) - writing aggregation rules and reading the compiler's report
 
-### Level 3: Advanced Examples
-- [`byzantine_robustness_comparison.py`](examples/level_3_advanced/byzantine_robustness_comparison.py) - Full robustness evaluation
-- [`UCI_Adult_example.py`](examples/level_3_advanced/UCI_Adult_example.py) - Real-world tabular data
-
-### Level 4: Modularity
-- [`compiled_custom_aggregation.py`](examples/level_4_modularity/compiled_custom_aggregation.py) - Custom rule with an encrypted client metric, compiled for CKKS
-- [`custom_aggregation_function.py`](examples/level_4_modularity/custom_aggregation_function.py) - Accuracy-weighted averaging with a plaintext metric, under CKKS, BFV or BGV
-- [`fairness_spd_weighted_aggregation.py`](examples/level_4_modularity/fairness_spd_weighted_aggregation.py) - Clients weighted by an encrypted fairness metric (threshold CKKS)
-- [`inspect_compiled_aggregation.py`](examples/level_4_modularity/inspect_compiled_aggregation.py) - What the compiler does with a rule under each scheme (no training)
+`cryptfed.data` splits a dataset across clients (IID, Dirichlet label skew, or
+natural groups such as regions or hospitals).
 
 ## Supported Algorithms
 

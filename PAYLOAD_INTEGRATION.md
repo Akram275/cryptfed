@@ -54,10 +54,10 @@ shows the result without running a session.
 
 ## Examples
 
-In `examples/level_4_modularity/`:
+In `examples/`:
 
-1. **basic_payload.py** - building and inspecting payloads
-2. **inspect_compiled_aggregation.py** - compiler reports for CKKS, BFV and BGV
-3. **custom_aggregation_function.py** - accuracy-weighted averaging (plaintext metric)
-4. **compiled_custom_aggregation.py** - loss-weighted averaging (encrypted metric)
-5. **fairness_spd_weighted_aggregation.py** - fairness-weighted averaging (encrypted SPD, threshold CKKS)
+1. **payloads.py** - building and inspecting payloads
+2. **write_a_rule.py** - compiler reports for CKKS, BFV and BGV, comparisons and refreshes
+3. **client_quality.py** - loss-weighted averaging (encrypted metric), CKKS, BFV and BGV
+4. **income_fairness.py** - fairness-weighted averaging (encrypted SPD, threshold CKKS)
+5. **noniid_cifar10.py** - loss-weighted averaging under label skew (encrypted metric)

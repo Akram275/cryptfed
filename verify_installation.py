@@ -81,13 +81,13 @@ def print_quick_start():
     print("\nQuick Start:")
     print("-" * 20)
     print("1. Run a basic example:")
-    print("   python3 examples/level_1_basic/basic_mnist.py")
+    print("   python3 examples/quickstart.py")
     print()
     print("2. Test FHE functionality:")
     print("   python3 -c \"from cryptfed.aggregators import FHE_AVAILABLE; print('FHE:', FHE_AVAILABLE)\"")
     print()
     print("3. Explore examples:")
-    print("   ls examples/level_*/*.py")
+    print("   cat examples/README.md")
 
 if __name__ == "__main__":
     success = verify_installation()
