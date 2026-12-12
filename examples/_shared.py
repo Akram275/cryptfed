@@ -86,6 +86,16 @@ def _compile(model, lr=1e-3, loss='sparse_categorical_crossentropy'):
     return model
 
 
+def lenet5():
+    """LeNet-5 (LeCun et al., 1998) for 28x28 inputs: 61,706 parameters."""
+    tf.random.set_seed(SEED)
+    L = tf.keras.layers
+    return _compile(tf.keras.Sequential([
+        L.Input(shape=(28, 28, 1)), L.Conv2D(6, 5, padding='same', activation='relu'), L.AveragePooling2D(2),
+        L.Conv2D(16, 5, activation='relu'), L.AveragePooling2D(2), L.Flatten(),
+        L.Dense(120, activation='relu'), L.Dense(84, activation='relu'), L.Dense(10, activation='softmax')]))
+
+
 def small_cnn(input_shape=(28, 28, 1), classes=10):
     """14,410 parameters: one CKKS ciphertext at ring dimension 2^15."""
     tf.random.set_seed(SEED)

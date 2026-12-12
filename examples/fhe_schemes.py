@@ -1,6 +1,6 @@
 """Comparing the FHE schemes: BFV, BGV and CKKS, single-key and threshold.
 
-The same MNIST session (10 IID clients, a small CNN) runs in plaintext and
+The same MNIST session (10 IID clients, LeNet-5) runs in plaintext and
 under each of the six FHE configurations, and the script prints where the
 cryptographic cost goes: key generation, client encryption, upload size,
 server aggregation and decryption. Under the threshold configurations, three
@@ -10,7 +10,7 @@ key holders generate the key jointly and all three take part in decryption.
     python examples/fhe_schemes.py bfv threshold_bfv
 """
 from _shared import (fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything,
-                     small_cnn, SEED)
+                     lenet5, SEED)
 
 from cryptfed.data import iid_split, make_clients
 
@@ -26,8 +26,8 @@ def main():
     rows = []
     for scheme in args.configs:
         seed_everything()
-        clients = make_clients(x, y, parts, small_cnn, local_epochs=1, deterministic_seed=SEED)
-        summary, _ = run_session(out, scheme, small_cnn, clients, test, args.rounds, **fhe_settings(scheme))
+        clients = make_clients(x, y, parts, lenet5, local_epochs=1, deterministic_seed=SEED)
+        summary, _ = run_session(out, scheme, lenet5, clients, test, args.rounds, **fhe_settings(scheme))
         rows.append(summary)
 
     def f(v, fmt):

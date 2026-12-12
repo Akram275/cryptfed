@@ -1,6 +1,6 @@
 """Use case: weighting clients by the quality of their data, without seeing it.
 
-Ten hospitals, banks or phones train a CNN on MNIST, and three of them have
+Ten hospitals, banks or phones train LeNet-5 on MNIST, and three of them have
 very noisy labels (simulated by shuffling their labels). Each client reports
 the loss of its model on its own held-out data, encrypted, and a compiled rule
 lowers the weight of the clients with a high loss. The server sees neither the
@@ -19,7 +19,7 @@ robust_aggregation.py for those).
 """
 import numpy as np
 from _shared import (fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything,
-                     small_cnn, SEED)
+                     lenet5, SEED)
 
 from cryptfed.compiler import aggregation, approx, divide_at_decryption
 from cryptfed.data import iid_split, make_clients
@@ -77,10 +77,10 @@ def main():
                         attack_type='label_shuffling' if i in NOISY else None,
                         use_payload_mode=True, custom_metrics_fn=metric)
 
-        clients = make_clients(x, y, train, small_cnn, local_epochs=1, per_client=per_client_args)
+        clients = make_clients(x, y, train, lenet5, local_epochs=1, per_client=per_client_args)
         for c in clients:
             c.add_payload_item_config('val_loss', 'statistic', encrypt=True)
-        run_session(out, config.replace(':', '__'), small_cnn, clients, test, args.rounds, **CONFIGS[config])
+        run_session(out, config.replace(':', '__'), lenet5, clients, test, args.rounds, **CONFIGS[config])
 
 
 if __name__ == '__main__':
