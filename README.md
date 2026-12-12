@@ -322,6 +322,35 @@ def coordinate_median(r):
     return median([c.model for c in r.clients], domain=(-0.1, 0.1))
 ```
 
+Clients are selected by score with `argmin(scores, tolerance, domain)` and
+`smallest(scores, k, tolerance, domain)`, which return selection weights, and
+`select(weights, models)`, the weighted mean of the selected models (divided
+after decryption). Scores within a quarter of the tolerance of the minimum (or
+of the k-th smallest) get weight 1, so near-tied scores share the selection
+instead of one being picked at random. Krum and Multi-Krum then read like
+their definition:
+
+```python
+from cryptfed.compiler import aggregation, argmin, norm_sq, select, sort
+
+@aggregation(value_bound=0.1)
+def krum(r, f=3):
+    n = r.num_clients
+    d = {(i, j): norm_sq(a.model - b.model) for i, a in enumerate(r.clients)
+         for j, b in enumerate(r.clients) if i < j}
+    dist = lambda i, j: d[min(i, j), max(i, j)]
+    scores = [sum(sort([dist(i, j) for j in range(n) if j != i], domain=(0, 2))[:n - f - 2])
+              for i in range(n)]
+    return select(argmin(scores, tolerance=0.05, domain=(0, 2 * (n - f - 2))),
+                  [c.model for c in r.clients])
+```
+
+Sorting networks on scalars (one value per client) are batched: the n score
+networks of Krum, which have the same shape and do not depend on each other,
+run as one network on ciphertexts that hold one client's values per slot. For
+10 clients this takes the compiled Krum from 6,989 ciphertext products to
+1,139 (predicted 459 s to 116 s per aggregation for LeNet-5).
+
 Deeper rules (a chain of comparisons, such as the maximum of many clients or a
 median) run under threshold CKKS, where the key holders can refresh a
 ciphertext in one interactive round (OpenFHE's multiparty bootstrapping, about
