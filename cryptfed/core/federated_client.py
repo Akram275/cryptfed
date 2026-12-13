@@ -1,6 +1,7 @@
-from typing import List, Callable, Any, Tuple, Dict
+from typing import List, Callable, Any, Tuple, Dict, Optional
 import numpy as np
 import time
+import openfhe
 from openfhe import *
 import openfhe_numpy as onp
 import logging
@@ -72,9 +73,14 @@ class FederatedClient:
         # State machine (will be set by orchestrator if enabled)
         self.state_machine = None
 
-        # State for Threshold Cryptography
-        self.secret_key_share = None
-        self.public_key_share = None
+        # State for Threshold Cryptography: the key shares this client holds,
+        # by share index (one share per key holder with an n-of-n threshold,
+        # several replicated ones with t < n, see core/threshold_channel.py).
+        self.key_shares: Dict[int, Any] = {}
+        # A key holder that is offline takes no part in threshold decryptions
+        # and refreshes (to simulate dropouts); any `threshold` online key
+        # holders suffice.
+        self.online = True
 
         if self.byzantine:
             logging.getLogger(__name__).warning(f"ATTENTION: Client {self.client_id} is a BYZANTINE client, attack: {self.attack_type}")
@@ -188,59 +194,85 @@ class FederatedClient:
     # decryptions. The ThresholdChannel combines them; see OpenFHE's
     # threshold-fhe examples for the underlying protocol.
 
-    def _require_share(self):
-        if self.secret_key_share is None:
-            raise RuntimeError(f"Client {self.client_id} does not hold a secret key share.")
+    @property
+    def secret_key_share(self) -> Any:
+        """The client's key share with an n-of-n threshold (its only one); None if it holds none."""
+        if not self.key_shares:
+            return None
+        if len(self.key_shares) > 1:
+            raise RuntimeError(f"Client {self.client_id} holds {len(self.key_shares)} replicated key shares; "
+                               f"see key_shares.")
+        return next(iter(self.key_shares.values()))
 
-    def generate_public_key_share(self, cc: Any, previous_public_key: Any = None) -> Any:
+    def _share(self, share_id: Optional[int]) -> Any:
+        if share_id is None:
+            if len(self.key_shares) != 1:
+                raise RuntimeError(f"Client {self.client_id} holds {len(self.key_shares)} key shares: "
+                                   f"name the share (share_id).")
+            return next(iter(self.key_shares.values()))
+        if share_id not in self.key_shares:
+            raise RuntimeError(f"Client {self.client_id} does not hold key share {share_id}.")
+        return self.key_shares[share_id]
+
+    def generate_public_key_share(self, cc: Any, previous_public_key: Any = None, share_id: int = 0) -> Any:
         """Draw a secret share and return the public key extended with it.
 
-        The first party starts the chain (previous_public_key=None); each next
-        party extends the previous party's public key. The last output is the
-        joint public key.
+        The first share starts the chain (previous_public_key=None); each next
+        share extends the previous public key. The last output is the joint
+        public key.
         """
-        logging.getLogger(__name__).info(f"Client {self.client_id} generating its key share...")
+        logging.getLogger(__name__).info(f"Client {self.client_id} generating key share {share_id}...")
         keys = cc.KeyGen() if previous_public_key is None else cc.MultipartyKeyGen(previous_public_key)
-        self.secret_key_share = keys.secretKey
-        self.public_key_share = keys.publicKey
+        self.key_shares[share_id] = keys.secretKey
         return keys.publicKey
 
-    def generate_relinearization_key_share(self, cc: Any, accumulated_key: Any = None) -> Any:
-        """Round 1 of the joint relinearization key: a key-switching share for s_i^2."""
-        self._require_share()
+    def export_key_share(self, share_id: int) -> bytes:
+        """A replicated share, serialised for another holder of the same share
+        (sent over a private channel between key holders, t < n only)."""
+        return openfhe.Serialize(self._share(share_id), openfhe.BINARY)
+
+    def receive_key_share(self, share_id: int, blob: bytes):
+        """Store a replicated share received from the key holder that drew it."""
+        self.key_shares[share_id] = openfhe.DeserializePrivateKeyString(blob, openfhe.BINARY)
+
+    def generate_relinearization_key_share(self, cc: Any, accumulated_key: Any = None, share_id: int = 0) -> Any:
+        """Round 1 of the joint relinearization key: a key-switching share for s_j^2."""
+        sk = self._share(share_id)
         if accumulated_key is None:
-            return cc.KeySwitchGen(self.secret_key_share, self.secret_key_share)
-        return cc.MultiKeySwitchGen(self.secret_key_share, self.secret_key_share, accumulated_key)
+            return cc.KeySwitchGen(sk, sk)
+        return cc.MultiKeySwitchGen(sk, sk, accumulated_key)
 
-    def multiply_relinearization_key(self, cc: Any, joint_switch_key: Any, joint_key_tag: str) -> Any:
-        """Round 2 of the joint relinearization key: multiply the joint key by s_i."""
-        self._require_share()
-        return cc.MultiMultEvalKey(self.secret_key_share, joint_switch_key, joint_key_tag)
+    def multiply_relinearization_key(self, cc: Any, joint_switch_key: Any, joint_key_tag: str,
+                                     share_id: int = 0) -> Any:
+        """Round 2 of the joint relinearization key: multiply the joint key by s_j."""
+        return cc.MultiMultEvalKey(self._share(share_id), joint_switch_key, joint_key_tag)
 
-    def generate_sum_key_share(self, cc: Any, accumulated_keys: Any = None) -> Any:
+    def generate_sum_key_share(self, cc: Any, accumulated_keys: Any = None, share_id: int = 0) -> Any:
         """Share of the joint rotation keys used by EvalSum."""
-        self._require_share()
+        sk = self._share(share_id)
         if accumulated_keys is None:
-            cc.EvalSumKeyGen(self.secret_key_share)
-            return cc.GetEvalSumKeyMap(self.secret_key_share.GetKeyTag())
-        return cc.MultiEvalSumKeyGen(self.secret_key_share, accumulated_keys, self.public_key_share.GetKeyTag())
+            cc.EvalSumKeyGen(sk)
+            return cc.GetEvalSumKeyMap(sk.GetKeyTag())
+        return cc.MultiEvalSumKeyGen(sk, accumulated_keys, sk.GetKeyTag())
 
-    def get_refresh_shares(self, cc: Any, c1_parts: List[Any], randoms: List[Any]) -> List[Any]:
-        """Key holder's part of an interactive refresh (ThresholdChannel.refresh)."""
-        self._require_share()
-        return [cc.IntMPBootDecrypt(self.secret_key_share, c1, a) for c1, a in zip(c1_parts, randoms)]
+    def get_refresh_shares(self, cc: Any, c1_parts: List[Any], randoms: List[Any],
+                           share_id: Optional[int] = None) -> List[Any]:
+        """Key holder's part of an interactive refresh (ThresholdChannel.refresh), with one key share."""
+        sk = self._share(share_id)
+        return [cc.IntMPBootDecrypt(sk, c1, a) for c1, a in zip(c1_parts, randoms)]
 
-    def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False) -> Any:
-        """Partial decryption of one ciphertext with this client's secret share.
+    def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False,
+                             share_id: Optional[int] = None) -> Any:
+        """Partial decryption of one ciphertext with one of this client's key shares.
 
-        Exactly one party per ciphertext produces the lead share; the others
-        produce main shares.
+        Exactly one share per ciphertext produces the lead partial decryption;
+        the others produce main ones.
         """
-        self._require_share()
+        sk = self._share(share_id)
         raw_ciphertext = ciphertext.data if isinstance(ciphertext, onp.FHETensor) else ciphertext
         if lead:
-            return cc.MultipartyDecryptLead([raw_ciphertext], self.secret_key_share)[0]
-        return cc.MultipartyDecryptMain([raw_ciphertext], self.secret_key_share)[0]
+            return cc.MultipartyDecryptLead([raw_ciphertext], sk)[0]
+        return cc.MultipartyDecryptMain([raw_ciphertext], sk)[0]
 
     # --- UPDATED METHOD FOR SINGLE-KEY DECRYPTION ---
     def decrypt_model_chunks(self, encrypted_chunks: List[Any]) -> List[np.ndarray]:

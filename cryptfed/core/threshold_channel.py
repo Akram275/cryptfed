@@ -1,96 +1,197 @@
-from typing import List, Any
+"""Dealer-free threshold FHE with a t-out-of-n decryption threshold.
+
+OpenFHE's multiparty protocol is n-of-n: the joint secret key is the sum of
+one share per party, and decryption needs a partial decryption with every
+share. CrypTFed runs that protocol over *virtual* shares, one for each set T
+of t - 1 key holders, held by every key holder outside T (replicated additive
+secret sharing):
+
+- any t key holders together hold every share, since no share is held only
+  by members of a set of size t - 1, so they can decrypt and refresh;
+- any t - 1 key holders T miss the share of T, so they learn nothing.
+
+With t = n each share has exactly one holder, which is OpenFHE's n-of-n
+protocol. The number of shares is C(n, t - 1): 3 for 2-of-3, 10 for 3-of-5,
+35 for 4-of-7. Key generation, decryption and refresh cost grows with it, so
+this suits the small committees of key holders that CrypTFed uses.
+"""
+import itertools
 import logging
+from math import comb
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+#: Largest number of virtual shares accepted (key generation, decryption and
+#: refresh cost grows linearly with it).
+MAX_SHARES = 256
+
+
+class KeyHoldersUnavailable(RuntimeError):
+    """Fewer than `threshold` key holders are online."""
+
+
+def num_shares(n: int, t: int) -> int:
+    """Number of virtual key shares of a t-out-of-n threshold."""
+    return comb(n, t - 1)
+
+
+def check_threshold(n: int, t: Optional[int]) -> int:
+    """Validate a t-out-of-n threshold (t=None means n) and return t."""
+    t = n if t is None else int(t)
+    if n < 2:
+        raise ValueError("Threshold mode needs at least 2 key holders.")
+    if not 2 <= t <= n:
+        raise ValueError(f"decryption_threshold must be between 2 and the number of key holders ({n}), got {t}. "
+                         f"With t = 1 any single key holder could decrypt: use crypto_setting='single_key'.")
+    if num_shares(n, t) > MAX_SHARES:
+        raise ValueError(f"A {t}-of-{n} threshold needs {num_shares(n, t)} replicated key shares (more than "
+                         f"{MAX_SHARES}). Use fewer key holders or a threshold closer to 2 or to {n}.")
+    return t
+
+
+def replicated_shares(n: int, t: int) -> List[Tuple[int, ...]]:
+    """Holders (key-holder indices) of each virtual share of a t-of-n threshold:
+    share j is held by everyone outside the j-th set of t - 1 key holders."""
+    everyone = set(range(n))
+    # sorted, so that with t = n share i is key holder i's (OpenFHE's n-of-n order)
+    return sorted(tuple(sorted(everyone - set(T))) for T in itertools.combinations(range(n), t - 1))
 
 
 class ThresholdChannel:
     """
-    Simulates the broadcast channel of OpenFHE's dealer-free threshold protocol.
+    Simulates the broadcast channel of the dealer-free threshold protocol.
 
     Key holders only send public material through the channel (public-key
-    shares, evaluation-key shares, partial decryptions); the secret shares
-    never leave them, so no party, the server included, can decrypt alone.
-    Decryption needs every key holder (n-of-n).
+    shares, evaluation-key shares, partial decryptions). The one exception is
+    the distribution of replicated shares when t < n: the key holder that
+    draws a share sends a copy to the other holders of that share, over a
+    private channel between them, never through the server.
     """
     def __init__(self, cc: Any):
         if cc is None:
             raise ValueError("ThresholdChannel requires a valid CryptoContext.")
         self.cc = cc
         self.num_parties = 0
+        self.threshold = 0
+        self.key_holders: List[Any] = []
+        self.shares: List[Tuple[int, ...]] = []
+        self.share_distribution_bytes = 0
 
-    def collaborative_keygen(self, key_holders: List[Any], with_sum_keys: bool = False) -> Any:
+    @property
+    def num_shares(self) -> int:
+        return len(self.shares)
+
+    def collaborative_keygen(self, key_holders: List[Any], with_sum_keys: bool = False,
+                             threshold: Optional[int] = None) -> Any:
         """
         Runs the multiparty key generation and returns the joint public key.
 
-        The joint relinearization key (and, if requested, the joint EvalSum
-        rotation keys) are inserted into the crypto context, so ciphertext
-        products and slot sums work under the joint key.
+        threshold: number of key holders needed to decrypt (default: all of
+        them). The joint relinearization key (and, if requested, the joint
+        EvalSum rotation keys) are inserted into the crypto context, so
+        ciphertext products and slot sums work under the joint key.
         """
         logger = logging.getLogger(__name__)
-        if len(key_holders) < 2:
-            raise ValueError("Threshold key generation requires at least 2 parties.")
+        n = len(key_holders)
+        if len({id(c) for c in key_holders}) != n:
+            raise ValueError("The same client appears twice among the key holders.")
+        t = check_threshold(n, threshold)
         cc = self.cc
+        self.key_holders, self.num_parties, self.threshold = list(key_holders), n, t
+        self.shares = replicated_shares(n, t)
+        S = len(self.shares)
+        # The holder drawing each share: the first one, so the work is spread.
+        drawer = [holders[0] for holders in self.shares]
+        logger.info(f"--- Channel: {t}-of-{n} threshold, {S} key shares ---")
 
-        logger.info("--- Channel: joint public key ---")
-        joint_public_key = None
-        for client in key_holders:
-            joint_public_key = client.generate_public_key_share(cc, joint_public_key)
+        joint_public_key, tags = None, []
+        for j in range(S):
+            joint_public_key = key_holders[drawer[j]].generate_public_key_share(cc, joint_public_key, share_id=j)
+            tags.append(joint_public_key.GetKeyTag())
         joint_tag = joint_public_key.GetKeyTag()
+        self.share_distribution_bytes = 0
+        for j, holders in enumerate(self.shares):
+            for h in holders[1:]:   # private channel from the drawer to the other holders
+                blob = key_holders[drawer[j]].export_key_share(j)
+                self.share_distribution_bytes += len(blob)
+                key_holders[h].receive_key_share(j, blob)
 
         logger.info("--- Channel: joint relinearization key ---")
-        switch_key = key_holders[0].generate_relinearization_key_share(cc)
-        for client in key_holders[1:]:
-            share = client.generate_relinearization_key_share(cc, switch_key)
-            switch_key = cc.MultiAddEvalKeys(switch_key, share, client.public_key_share.GetKeyTag())
-        mult_parts = [client.multiply_relinearization_key(cc, switch_key, joint_tag) for client in key_holders]
-        relin_key = mult_parts[0]
-        for part in mult_parts[1:]:
-            relin_key = cc.MultiAddEvalMultKeys(relin_key, part, relin_key.GetKeyTag())
+        switch_key = key_holders[drawer[0]].generate_relinearization_key_share(cc, share_id=0)
+        for j in range(1, S):
+            part = key_holders[drawer[j]].generate_relinearization_key_share(cc, switch_key, share_id=j)
+            switch_key = cc.MultiAddEvalKeys(switch_key, part, tags[j])
+        relin_key = None
+        for j in range(S):
+            part = key_holders[drawer[j]].multiply_relinearization_key(cc, switch_key, joint_tag, share_id=j)
+            relin_key = part if relin_key is None else cc.MultiAddEvalMultKeys(relin_key, part, relin_key.GetKeyTag())
         cc.InsertEvalMultKey([relin_key])
 
         if with_sum_keys:
             logger.info("--- Channel: joint EvalSum keys ---")
-            sum_keys = key_holders[0].generate_sum_key_share(cc)
-            for client in key_holders[1:]:
-                share = client.generate_sum_key_share(cc, sum_keys)
-                sum_keys = cc.MultiAddEvalSumKeys(sum_keys, share, client.public_key_share.GetKeyTag())
+            sum_keys = key_holders[drawer[0]].generate_sum_key_share(cc, share_id=0)
+            for j in range(1, S):
+                part = key_holders[drawer[j]].generate_sum_key_share(cc, sum_keys, share_id=j)
+                sum_keys = cc.MultiAddEvalSumKeys(sum_keys, part, tags[j])
             cc.InsertEvalSumKey(sum_keys)
 
-        self.num_parties = len(key_holders)
         logger.info("--- Channel: key generation complete ---")
         return joint_public_key
 
-    def collect_decryption_shares(self, key_holders: List[Any], ciphertext: Any) -> List[Any]:
-        """
-        Collects the partial decryptions of one ciphertext: a lead share from
-        the first key holder and a main share from every other one.
+    def assignment(self, key_holders: Optional[Sequence[Any]] = None) -> List[Tuple[Any, int]]:
+        """(key holder, share) pairs covering every share once, using only
+        online key holders among `key_holders` (default: all of them). The
+        shares are spread over the online holders as evenly as possible.
 
-        All key holders must take part: OpenFHE's multiparty decryption is
-        n-of-n, and fusing an incomplete set returns garbage (BFV/BGV) or
-        fails (CKKS), so an incomplete set is refused here.
+        Raises KeyHoldersUnavailable when fewer than `threshold` are online.
         """
         if not self.num_parties:
             raise RuntimeError("Key generation has not been run on this channel.")
-        if len(key_holders) != self.num_parties or len({id(c) for c in key_holders}) != self.num_parties:
-            raise ValueError(f"Threshold decryption needs all {self.num_parties} key holders, "
-                             f"got {len(key_holders)}.")
-        shares = [key_holders[0].get_decryption_share(self.cc, ciphertext, lead=True)]
-        shares += [client.get_decryption_share(self.cc, ciphertext) for client in key_holders[1:]]
-        return shares
+        offered = self.key_holders if key_holders is None else list(key_holders)
+        offered_ids = {id(c) for c in offered}
+        unknown = [c for c in offered if all(c is not h for h in self.key_holders)]
+        if unknown:
+            raise ValueError("Some of the given clients are not key holders of this channel.")
+        online = [i for i, c in enumerate(self.key_holders)
+                  if id(c) in offered_ids and getattr(c, 'online', True)]
+        if len(online) < self.threshold:
+            raise KeyHoldersUnavailable(
+                f"Threshold decryption needs {self.threshold} of the {self.num_parties} key holders, but only "
+                f"{len(online)} are available.")
+        load = {i: 0 for i in online}
+        pairs = []
+        for j, holders in enumerate(self.shares):
+            candidates = [h for h in holders if h in load]
+            h = min(candidates, key=lambda i: (load[i], i))   # never empty: |online| >= t
+            load[h] += 1
+            pairs.append((self.key_holders[h], j))
+        return pairs
 
-    def refresh(self, key_holders: List[Any], ciphertexts: List[Any], joint_public_key: Any) -> List[Any]:
+    def collect_decryption_shares(self, key_holders: Optional[List[Any]], ciphertext: Any) -> List[Any]:
+        """
+        Collects the partial decryptions of one ciphertext, one per key share:
+        a lead share for the first and a main share for every other one,
+        each computed by an online key holder of that share.
+
+        Any `threshold` of the key holders suffice. Fewer raise
+        KeyHoldersUnavailable (fusing an incomplete set would return garbage
+        under BFV/BGV, or fail under CKKS).
+        """
+        pairs = self.assignment(key_holders)
+        return [client.get_decryption_share(self.cc, ciphertext, lead=(k == 0), share_id=j)
+                for k, (client, j) in enumerate(pairs)]
+
+    def refresh(self, key_holders: Optional[List[Any]], ciphertexts: List[Any], joint_public_key: Any) -> List[Any]:
         """Interactive refresh of CKKS ciphertexts (OpenFHE IntMPBoot*, Mouchet et
         al.): the same values, encrypted again at the top level, in one round.
 
-        The server sends each key holder the c1 part of every ciphertext and a
-        common random element; each key holder returns masked shares computed
-        with its secret-key share; the server adds them and re-encrypts. Like a
-        decryption, it needs every key holder. Each ciphertext must have 4
-        unused levels (see cryptfed.compiler.passes.REFRESH_SPARE_LEVELS).
+        The server sends the online key holders the c1 part of every ciphertext
+        and a common random element. Each returns masked shares computed with
+        its key shares (one set per share assigned to it), and the server adds
+        them and re-encrypts. Like a decryption, it needs `threshold` key
+        holders. Each ciphertext must have 4 unused levels (see
+        cryptfed.compiler.passes.REFRESH_SPARE_LEVELS).
         """
-        if not self.num_parties:
-            raise RuntimeError("Key generation has not been run on this channel.")
-        if len(key_holders) != self.num_parties or len({id(c) for c in key_holders}) != self.num_parties:
-            raise ValueError(f"A refresh needs all {self.num_parties} key holders, got {len(key_holders)}.")
+        pairs = self.assignment(key_holders)
         cc = self.cc
         adjusted, randoms, c1s = [], [], []
         for ct in ciphertexts:
@@ -100,6 +201,11 @@ class ThresholdChannel:
             adjusted.append(adj)
             randoms.append(cc.IntMPBootRandomElementGen(joint_public_key))
             c1s.append(c1)
-        shares = [client.get_refresh_shares(cc, c1s, randoms) for client in key_holders]
+        shares = [client.get_refresh_shares(cc, c1s, randoms, share_id=j) for client, j in pairs]
         return [cc.IntMPBootEncrypt(joint_public_key, cc.IntMPBootAdd([s[i] for s in shares]), randoms[i], adj)
                 for i, adj in enumerate(adjusted)]
+
+
+def share_counts(n: int, t: int) -> Dict[str, int]:
+    """Shares in total and per key holder of a t-of-n threshold."""
+    return {'shares': num_shares(n, t), 'per_holder': comb(n - 1, t - 1)}

@@ -4,6 +4,7 @@ import openfhe
 import pytest
 
 from cryptfed import CrypTFed
+from cryptfed.core.threshold_channel import KeyHoldersUnavailable
 from conftest import make_clients, make_model
 
 pytestmark = pytest.mark.fhe
@@ -68,10 +69,10 @@ def test_decryption_requires_every_key_holder(scheme):
     orch = _session(scheme)
     model = orch.server.get_encrypted_global_model()
     holders = orch.server.key_holders
-    with pytest.raises(ValueError, match="all 3 key holders"):
+    with pytest.raises(KeyHoldersUnavailable, match="needs 3 of the 3 key holders"):
         orch._decrypt_and_reconstruct(model, holders[:2])
     outsider = [c for c in orch.clients if c not in holders][0]
-    with pytest.raises(RuntimeError, match="secret key share"):
+    with pytest.raises(ValueError, match="not key holders"):
         orch._decrypt_and_reconstruct(model, holders[:2] + [outsider])
 
 

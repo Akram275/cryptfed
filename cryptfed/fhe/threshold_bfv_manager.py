@@ -5,7 +5,8 @@ from .integer_encoding import ThresholdIntegerManager
 
 
 class ThresholdBFVManager(ThresholdIntegerManager, BaseFHEManager):
-    """Threshold BFV: every key holder's share is needed to decrypt."""
+    """Threshold BFV: the joint key comes from ThresholdChannel; `threshold` is the
+    number of key shares fused at decryption (OpenFHE's noise estimates depend on it)."""
     SCHEME = 'bfv'
 
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 1):

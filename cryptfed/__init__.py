@@ -61,13 +61,20 @@ class CrypTFed:
                  enable_benchmarking: bool = True,
                  benchmark_manager: object = None,
                  allow_individual_decryption: bool = False,
-                 custom_aggregation: Any = None):
+                 custom_aggregation: Any = None,
+                 decryption_threshold: int = None):
         """
         custom_aggregation: a rule written with @aggregation (cryptfed.compiler).
             It is compiled into an optimised graph for the session's scheme and
             the context is sized for it; use it instead of aggregator_name.
             Works with every fhe_scheme (CKKS, BFV, BGV, single-key or
             threshold), or with use_fhe=False to run it in numpy.
+        decryption_threshold: in threshold mode, how many of the
+            threshold_parties key holders must take part in a decryption or a
+            refresh (default: all of them). With t < n the joint key is split
+            into C(n, t-1) replicated shares (see core/threshold_channel.py),
+            so any t key holders can decrypt and any t-1 learn nothing. Set a
+            key holder's `online` attribute to False to simulate a dropout.
         """
 
         self.model_fn = model_fn
@@ -89,7 +96,8 @@ class CrypTFed:
             aggregator_args=aggregator_args, use_fhe=use_fhe, fhe_scheme=fhe_scheme,
             enable_benchmarking=enable_benchmarking, benchmark_manager=benchmark_manager,
             protocol_coordinator=self.protocol_coordinator,
-            custom_aggregation=custom_aggregation
+            custom_aggregation=custom_aggregation,
+            decryption_threshold=decryption_threshold
         )
         self._check_aggregator_compatibility()
 
@@ -151,7 +159,9 @@ class CrypTFed:
         return [parties[0].encryption_service.decrypt_raw(ct) for ct in ciphertexts]
 
     def _decryption_parties(self) -> List[FederatedClient]:
-        """Clients able to decrypt: a key-sharing client (single key) or all key holders (threshold)."""
+        """Clients able to decrypt: a key-sharing client (single key) or the key
+        holders (threshold: the channel uses the online ones, `threshold` of them
+        at least)."""
         if self.server.crypto_setting == "threshold":
             return list(self.server.key_holders)
         return [self.clients[0]]

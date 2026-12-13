@@ -13,7 +13,7 @@ from cryptfed.compiler.integer import intervals
 from cryptfed.compiler.ir import refresh_layers
 from cryptfed.compiler.passes import base_domains
 from cryptfed.compiler.passes import REFRESH_SPARE_LEVELS, place_refresh
-from cryptfed.core.threshold_channel import ThresholdChannel
+from cryptfed.core.threshold_channel import KeyHoldersUnavailable, ThresholdChannel
 from cryptfed.fhe.threshold_ckks_manager import ThresholdCKKSManager
 
 RING = dict(ring_for_depth=lambda d: 32768 if d <= 12 else 65536 if d <= 25 else 131072)
@@ -150,7 +150,7 @@ def test_encrypted_maximum_of_four_clients_with_refreshes():
 def test_refresh_needs_every_key_holder():
     m, holders, channel = _threshold(8)
     ct = m.encrypt(m.split_vector(np.ones(4)), 'x')[0]
-    with pytest.raises(ValueError, match="all 3 key holders"):
+    with pytest.raises(KeyHoldersUnavailable, match="needs 3 of the 3 key holders"):
         channel.refresh(holders[:2], [ct], m.joint_public_key)
     fresh = channel.refresh(holders, [ct], m.joint_public_key)[0]
     np.testing.assert_allclose(_decrypt(m, holders, channel, [fresh], 4), np.ones(4), atol=1e-5)
@@ -182,3 +182,23 @@ def test_coordinate_wise_median_session(test_data):
 def test_single_key_session_refuses_a_rule_that_needs_refreshes(test_data):
     with pytest.raises(CompilationError, match="threshold_ckks"):
         _run(test_data, fhe_scheme='ckks', custom_aggregation=median3)
+
+
+
+def test_coordinate_wise_median_session_with_a_key_holder_offline(test_data):
+    """2-of-3 threshold: refreshes and decryptions run without one key holder."""
+    _, plain = _run(test_data, use_fhe=False, custom_aggregation=median3)
+    random.seed(0)
+    clients = make_clients(3, deterministic_seed=1)
+    clients[2].online = False     # takes part in key generation only
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("an offline key holder was asked for a share")
+    clients[2].get_refresh_shares = clients[2].get_decryption_share = refuse
+    orchestrator = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, num_rounds=1,
+                            enable_benchmarking=False, crypto_setting='threshold', threshold_parties=3,
+                            decryption_threshold=2, fhe_scheme='threshold_ckks', custom_aggregation=median3)
+    enc = orchestrator.run()
+    assert orchestrator.server.aggregator.last_stats['refresh'] > 0
+    assert clients[2].key_shares
+    np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)

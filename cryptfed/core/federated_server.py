@@ -1,4 +1,4 @@
-from typing import Callable, List, Any, Dict
+from typing import Callable, List, Any, Dict, Optional
 import numpy as np
 import time
 import logging
@@ -7,7 +7,7 @@ from ..aggregators import aggregator_registry
 from ..fhe import fhe_manager_registry
 from .benchmark_manager import BenchmarkManager
 from .federated_client import FederatedClient
-from .threshold_channel import ThresholdChannel
+from .threshold_channel import ThresholdChannel, check_threshold, num_shares
 
 try:
     from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
@@ -31,6 +31,7 @@ class FederatedServer:
                  aggregator_name: str = "auto", aggregator_args: Dict = None,
                  use_fhe: bool = True, fhe_scheme: str = "ckks",
                  enable_benchmarking: bool = True,
+                 decryption_threshold: Optional[int] = None,
                  benchmark_manager: 'BenchmarkManager' = None,
                  x_test: np.ndarray = None,
                  y_test: np.ndarray = None,
@@ -53,6 +54,12 @@ class FederatedServer:
             raise ValueError(f"Crypto setting is 'single_key' but FHE scheme '{self.fhe_scheme}' is a threshold scheme.")
 
         self.threshold_parties = threshold_parties
+        # t of the threshold_parties key holders decrypt (default: all of them)
+        self.decryption_threshold = None
+        if self.crypto_setting == "threshold":
+            self.decryption_threshold = check_threshold(threshold_parties, decryption_threshold)
+        elif decryption_threshold is not None:
+            raise ValueError("decryption_threshold only applies to crypto_setting='threshold'.")
         self.key_holders = []  # Clients holding a secret key share (threshold mode)
         self.threshold_channel = None
         self.all_clients = []  # Store reference to all clients
@@ -74,7 +81,8 @@ class FederatedServer:
             fhe_manager_class = fhe_manager_registry.get(self.fhe_scheme)
             fhe_manager_init_args = {'benchmark_manager': self.benchmark_manager}
             if self.fhe_scheme in ["threshold_bfv", "threshold_bgv", "threshold_ckks"]:
-                fhe_manager_init_args['threshold'] = self.threshold_parties
+                # OpenFHE's noise estimates count the key shares fused at decryption
+                fhe_manager_init_args['threshold'] = num_shares(self.threshold_parties, self.decryption_threshold)
             self.fhe_manager = fhe_manager_class(**fhe_manager_init_args)
 
         if custom_aggregation is not None:
@@ -159,7 +167,11 @@ class FederatedServer:
             # Dealer-free key generation: the server relays public shares only.
             self.threshold_channel = ThresholdChannel(cc)
             joint_public_key = self.threshold_channel.collaborative_keygen(
-                self.key_holders, with_sum_keys=self.fhe_manager.needs_sum_keys)
+                self.key_holders, with_sum_keys=self.fhe_manager.needs_sum_keys,
+                threshold=self.decryption_threshold)
+            if self.benchmark_manager and self.threshold_channel.share_distribution_bytes:
+                self.benchmark_manager.log_event('Key Generation', 'Replicated Share Bytes',
+                                                 self.threshold_channel.share_distribution_bytes, unit='bytes')
             self.fhe_manager.set_joint_public_key(joint_public_key)
         
         # State: INITIALIZING_CRYPTO -> CRYPTO_READY
