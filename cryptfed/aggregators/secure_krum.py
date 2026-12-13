@@ -119,5 +119,6 @@ class SecureKrum(BaseAggregator):
         return encrypted_updates[selected_idx]
 
     def get_selected_client_info(self) -> dict:
+        """Position and client id of the update selected in the last round."""
         return {"selected_client_idx": self.selected_client_idx,
                 "selected_client_id": self.selected_client_id, "algorithm": "Secure Krum"}
