@@ -1,3 +1,4 @@
+"""Threshold CKKS manager (dealer-free multiparty keys, see ThresholdChannel)."""
 from .base_fhe_manager import BaseFHEManager
 from .ckks_params import CKKSParameters
 from typing import Any, List, Tuple
@@ -8,6 +9,14 @@ import openfhe_numpy as onp
 import logging
 
 class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
+    """Threshold CKKS: the server's manager holds the context and the joint
+    public key, never a secret key share.
+
+    Key generation, decryption and refresh run between the key-holding
+    clients through ThresholdChannel; this class only fuses their partial
+    decryptions. threshold is the number of key shares involved (OpenFHE's
+    noise estimates depend on it).
+    """
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 3):
         super().__init__(security_level, benchmark_manager)
         self.cc = None
@@ -51,6 +60,7 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
         return encrypted_chunks
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
+        """Fuse the key holders' partial decryptions into the slot values."""
         final_plaintext = self.cc.MultipartyDecryptFusion(decryption_shares)
         final_plaintext.SetLength(self.slot_count)
         return np.array(final_plaintext.GetRealPackedValue(), dtype=np.float64)
