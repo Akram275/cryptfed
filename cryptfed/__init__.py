@@ -551,6 +551,12 @@ class CrypTFed:
         return final_model
 
     def evaluate_and_export(self, filename: str):
+        """Evaluate the final global model and write the benchmark CSV files.
+
+        Besides filename (one row per logged event), this writes
+        <name>_summary.csv (statistics per metric) and <name>_rounds.csv
+        (one row per round).
+        """
         logger = logging.getLogger(__name__)
         logger.info("\n--- Evaluating final global model on the test set ---")
         final_model = self.model_fn()
@@ -562,8 +568,8 @@ class CrypTFed:
         if self.server.benchmark_manager:
             # Same unit as the per-round 'Model Accuracy'.
             self.server.benchmark_manager.log_event('Evaluation', 'Final Accuracy', accuracy * 100, unit='%')
-            self.server.export_benchmarks(filepath=filename)
-            logger.info(f"\n Simulation complete. Benchmark data saved to '{filename}'.")
+            written = self.server.export_benchmarks(filepath=filename)
+            logger.info("Benchmark data saved to " + ", ".join(str(p) for p in written.values()))
 
     def get_slot_size(self):
         """Get the slot size of the FHE scheme being used.

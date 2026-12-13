@@ -186,6 +186,7 @@ def test_final_accuracy_uses_the_same_unit_as_model_accuracy(test_data, tmp_path
                     use_fhe=False, num_rounds=1)
     orch.run()
     orch.evaluate_and_export(str(tmp_path / 'run.csv'))
+    assert {p.name for p in tmp_path.iterdir()} == {'run.csv', 'run_summary.csv', 'run_rounds.csv'}
     df = orch.server.benchmark_manager.get_benchmark_data().set_index('metric')
     assert df.loc['Final Accuracy', 'unit'] == df.loc['Model Accuracy', 'unit'] == '%'
     assert abs(df.loc['Final Accuracy', 'value'] - df.loc['Model Accuracy', 'value']) < 1e-6

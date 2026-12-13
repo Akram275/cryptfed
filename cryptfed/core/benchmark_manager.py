@@ -319,6 +319,23 @@ class BenchmarkManager:
         df.to_csv(path, index=False)
         return path
 
+    def export_all(self, filepath: Union[str, Path]) -> Dict[str, Path]:
+        """Write the event log and its two summaries next to each other.
+
+        For filepath 'out/run.csv' this writes out/run.csv (every event),
+        out/run_summary.csv (summarize()) and out/run_rounds.csv
+        (per_round()). Returns the paths written, keyed 'events', 'summary'
+        and 'rounds'.
+        """
+        path = Path(filepath)
+        stem = path.with_suffix('')
+        written = {
+            'events': self.export_to_csv(path),
+            'summary': self.export_summary_csv(f'{stem}_summary.csv'),
+            'rounds': self.export_rounds_csv(f'{stem}_rounds.csv'),
+        }
+        return {k: v for k, v in written.items() if v is not None}
+
     # ---- plotting helpers -------------------------------------------------
     # Each plot is drawn under PLOT_STYLE without changing the global
     # matplotlib settings. With save_path the figure is written (missing

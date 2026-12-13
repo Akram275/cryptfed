@@ -358,4 +358,7 @@ class FederatedServer:
             return self.fhe_manager.get_public_context()
 
     def export_benchmarks(self, filepath: str):
-        if self.benchmark_manager: self.benchmark_manager.export_to_csv(filepath)
+        """Write the benchmark log and its summaries (see BenchmarkManager.export_all)."""
+        if self.benchmark_manager:
+            return self.benchmark_manager.export_all(filepath)
+        return {}
