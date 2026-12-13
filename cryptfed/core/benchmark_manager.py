@@ -1,3 +1,15 @@
+"""Benchmark log of a federated session.
+
+The server owns one BenchmarkManager, and the clients, aggregators and the
+orchestrator write timestamped events to it (key generation, encryption and
+aggregation times, upload sizes, accuracy, ...). Each event carries the
+round it happened in, the component that logged it (a client id, 'Server',
+'Session', ...), the metric name, a value and a unit.
+
+After a session the log can be read as a DataFrame (get_benchmark_data),
+reduced to per-metric statistics (summarize) or to one row per round
+(per_round), written to CSV (export_to_csv, export_all) and plotted.
+"""
 import logging
 from datetime import datetime
 from enum import Enum, auto
@@ -24,7 +36,7 @@ def _seaborn():
 
 
 class BenchmarkProfile(Enum):
-    """Available benchmark profiles for different measurement focuses"""
+    """Groups of metrics. Only the metrics of the active profiles are logged."""
     FHE_COMPUTATION = auto()  # encryption/decryption/homomorphic times
     FHE_BANDWIDTH = auto()    # ciphertext and key sizes, network transfer
     MODEL_PERFORMANCE = auto() # accuracy, loss, convergence
@@ -33,14 +45,18 @@ class BenchmarkProfile(Enum):
 
 
 class BenchmarkManager:
-    """Collects benchmark events and provides export + plotting helpers.
+    """Collects benchmark events and provides export and plotting helpers.
 
-    The manager stores timestamped metric events and supports filtering
-    by profile. Seaborn is used when available, otherwise matplotlib
-    fallbacks are used for plotting.
-    
-    Custom metrics can be registered using register_metric() and will be
-    automatically evaluated during benchmark collection if their triggers match.
+    profiles selects which metrics are logged (default: all of them). Custom
+    metrics registered with register_metric() are computed by the
+    orchestrator at the end of each round or of the session. Plots use
+    seaborn when it is installed and plain matplotlib otherwise.
+
+    Example::
+
+        bm = orchestrator.server.benchmark_manager
+        bm.summarize()                      # one row per metric
+        bm.export_all('results/run.csv')    # run.csv, run_summary.csv, run_rounds.csv
     """
 
     def __init__(self, profiles: Optional[List[BenchmarkProfile]] = None):
@@ -81,15 +97,29 @@ class BenchmarkManager:
                        trigger: str = 'round_end', unit: str = '', 
                        requires: List[str] = None, **kwargs):
         """Register a custom metric function to be evaluated automatically.
-        
+
+        The orchestrator calls evaluate_custom_metrics('round_end', ...) after
+        every round with round_num and clients (the round's participants),
+        plus model, weights (decrypted global weights), accuracy and loss
+        when test data was given. After the last round it calls
+        evaluate_custom_metrics('experiment_end', ...) with round_num, model
+        and weights. A metric whose required arguments are missing is skipped
+        with a warning.
+
         Args:
             name: The name of the metric (used in plots and exports)
             fn: The metric function that computes the value
             profile: Which benchmark profile this metric belongs to
-            trigger: When to evaluate ('round_end', 'experiment_end', etc.)
+            trigger: When to evaluate ('round_end' or 'experiment_end')
             unit: Optional unit for the metric value
-            requires: List of required arguments for the metric function
+            requires: Names of the arguments above that fn takes
             **kwargs: Additional static arguments to pass to the metric function
+
+        Example::
+
+            bm.register_metric('Weight Norm',
+                               lambda weights: sum(float((w ** 2).sum()) for w in weights) ** 0.5,
+                               BenchmarkProfile.MODEL_PERFORMANCE, requires=['weights'])
         """
         if name in self.custom_metrics:
             self.logger.warning(f"Overwriting existing metric: {name}")
@@ -213,21 +243,30 @@ class BenchmarkManager:
 
     # ---- introspection & export -------------------------------------------
     def get_available_metrics(self) -> Dict[BenchmarkProfile, Set[str]]:
+        """Return a copy of the metric names listed for each profile."""
         return {k: set(v) for k, v in self.profile_metrics.items()}
 
     def get_active_profiles(self) -> Set[BenchmarkProfile]:
+        """Return the profiles whose metrics are logged."""
         return set(self.active_profiles)
 
     def add_profile(self, profile: BenchmarkProfile):
+        """Start logging the metrics of profile as well."""
         self.active_profiles.add(profile)
         self.logger.info(f"Added benchmark profile: {profile.name}")
 
     def remove_profile(self, profile: BenchmarkProfile):
+        """Stop logging the metrics of profile (ALL cannot be removed)."""
         if profile in self.active_profiles and profile != BenchmarkProfile.ALL:
             self.active_profiles.remove(profile)
             self.logger.info(f"Removed benchmark profile: {profile.name}")
 
     def get_benchmark_data(self, filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
+        """Return the event log as a DataFrame, one row per event.
+
+        With filter_profile only the metrics of that profile are kept (see
+        profiles_of). An empty DataFrame is returned when nothing was logged.
+        """
         if not self.logs:
             return pd.DataFrame()
         df = pd.DataFrame(self.logs)
