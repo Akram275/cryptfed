@@ -12,6 +12,7 @@ from openfhe import CCParamsCKKSRNS, GenCryptoContext, ScalingTechnique
 
 
 class CKKSParameters:
+    """Mixin holding a CKKS manager's context parameters (see the module docstring)."""
     DEFAULT_MULT_DEPTH = 2
     DEFAULT_SCALE_BITS = 50
     DEFAULT_RING_DIM = 32768
