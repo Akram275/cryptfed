@@ -118,3 +118,12 @@ def test_filter_profile_uses_the_same_rule():
     df = bm.get_benchmark_data(BenchmarkProfile.FHE_COMPUTATION)
     assert list(df.metric) == ['Krum Aggregation Time']
     assert len(bm.get_benchmark_data()) == 3
+
+
+def test_clear_keeps_registered_metrics():
+    bm = _two_round_log()
+    bm.register_metric('One', lambda: 1.0, BenchmarkProfile.MODEL_PERFORMANCE)
+    bm.clear()
+    assert bm.get_benchmark_data().empty and bm.current_round == 0
+    bm.evaluate_custom_metrics('round_end')
+    assert list(bm.get_benchmark_data().metric) == ['One']

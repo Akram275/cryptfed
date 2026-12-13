@@ -131,7 +131,17 @@ class BenchmarkManager:
 
     # ---- basic operations -------------------------------------------------
     def set_round(self, round_num: int):
+        """Tag the events logged from now on with this round number."""
         self.current_round = int(round_num)
+
+    def clear(self):
+        """Drop every logged event and go back to round 0.
+
+        Profiles and registered custom metrics are kept, so one manager can
+        be reused across several sessions (export between them).
+        """
+        self.logs = []
+        self.current_round = 0
 
     #: Name endings that place a metric in a profile without listing it,
     #: e.g. every aggregator's '<Rule> Aggregation Time'.
