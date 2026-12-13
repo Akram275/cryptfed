@@ -1,4 +1,15 @@
-# Import plaintext aggregators (always available)
+"""Built-in aggregation rules and the name -> class registry.
+
+CrypTFed(aggregator_name=...) looks names up in aggregator_registry. The
+plaintext rules (median, Krum, FLAME, ...) need every client update in the
+clear: under FHE they run only with allow_individual_decryption=True. The
+secure rules aggregate ciphertexts. Rules written with
+cryptfed.compiler.aggregation are not listed here: they are passed as
+custom_aggregation and compiled by CompiledAggregator.
+"""
+import warnings
+
+# Plaintext aggregators (always available)
 from .fed_trimmed_mean import FedTrimmedMean
 from .plaintext_fedavg import PlaintextFedAvg
 from .fed_median import FedMedian
@@ -8,7 +19,7 @@ from .fed_prox import FedProx
 from .flame_byzantine import FlameByzantine
 from .fools_gold import FoolsGold
 
-# Try to import FHE aggregators (only available if OpenFHE is installed)
+# FHE aggregators need openfhe and openfhe_numpy
 FHE_AVAILABLE = True
 try:
     from .fed_avg_momentum import FedAvgMomentum
@@ -16,18 +27,17 @@ try:
     from .secure_integer_fedavg import SecureIntegerFedAvg
     from .secure_krum import SecureKrum
 except ImportError as e:
-    print(f"Warning: FHE aggregators not available. OpenFHE not properly installed.")
-    print("Only plaintext federated learning will be available.")
+    warnings.warn(f"FHE aggregators are not available ({e}); only plaintext federated "
+                  "learning will work. Install openfhe and openfhe-numpy.")
     FedAvgMomentum = None
     SecureCkksFedAvg = None
     SecureIntegerFedAvg = None
     SecureKrum = None
     FHE_AVAILABLE = False
 
-# The Aggregator Registry
-# Maps a user-friendly string name to the aggregator class.
+# Name accepted by CrypTFed(aggregator_name=...) -> aggregator class
 aggregator_registry = {
-    # Plaintext-Only Aggregators (always available)
+    # Plaintext aggregators
     "plaintext_fedavg": PlaintextFedAvg,
     "trimmed_mean": FedTrimmedMean,
     "median": FedMedian,
@@ -38,11 +48,11 @@ aggregator_registry = {
     "fed_prox": FedProx,
 }
 
-# Add FHE aggregators if available
+# Aggregators that work on ciphertexts
 if FHE_AVAILABLE:
     aggregator_registry.update({
         "ckks_fedavg": SecureCkksFedAvg,
         "integer_fedavg": SecureIntegerFedAvg,
-        "fedavgm": FedAvgMomentum,  # Note: This currently only works with CKKS
+        "fedavgm": FedAvgMomentum,  # CKKS only (see FedAvgMomentum.supported_schemes)
         "secure_krum": SecureKrum,
     })
