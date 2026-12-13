@@ -1,3 +1,4 @@
+"""FedAvg with server momentum (FedAvgM) on top of CKKS averaging."""
 from .secure_ckks_fedavg import SecureCkksFedAvg
 from .server_momentum import ServerMomentum
 from typing import List, Any
@@ -12,8 +13,10 @@ class FedAvgMomentum(SecureCkksFedAvg):
     The weighted average is computed homomorphically (CKKS) or in plaintext.
     The momentum step then runs in the orchestrator's server_update hook on
     the decrypted aggregate, which keeps the multiplicative depth of the
-    ciphertexts constant across rounds. Previously the momentum vector was
-    never passed in, so this aggregator was plain FedAvg.
+    ciphertexts constant across rounds.
+
+    Reference: Hsu, Qi and Brown, "Measuring the Effects of Non-Identical
+    Data Distribution for Federated Visual Classification" (2019).
     """
     supported_schemes = {"ckks", "threshold_ckks"}
 
