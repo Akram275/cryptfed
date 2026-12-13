@@ -482,6 +482,10 @@ class CrypTFed:
                     else:
                         self.state_machine.transition_to(OrchestratorState.EVALUATING)
                 
+                # Arguments offered to custom metrics registered with trigger
+                # 'round_end' (see BenchmarkManager.register_metric).
+                round_context = {'round_num': round_num, 'clients': participating_clients}
+
                 # Evaluate model after each round if test data is available
                 if self.x_test is not None and self.y_test is not None:
                     # State: DECRYPTING_MODEL -> EVALUATING (if was in decrypt state)
@@ -492,7 +496,7 @@ class CrypTFed:
                     eval_plaintext_weights = self._decrypt_global_weights()
                     
                     eval_model = self.model_fn()
-                    eval_model.set_weights(eval_plaintext_weights)  # Use UPDATED weights
+                    eval_model.set_weights(eval_plaintext_weights)
                     eval_result = eval_model.evaluate(self.x_test, self.y_test, verbose=0)
                     
                     # Handle both single metric and multiple metrics
@@ -511,6 +515,13 @@ class CrypTFed:
                         self.server.benchmark_manager.log_event('Evaluation', 'Model Loss', loss, unit='loss')
                         
                     logger.info(f"Round {round_num} - Test Accuracy: {accuracy:.4f}, Loss: {loss:.4f}")
+                    round_context.update(model=eval_model, weights=eval_plaintext_weights,
+                                         accuracy=accuracy, loss=loss)
+
+                # The global model is only decrypted when there is test data,
+                # so metrics needing 'model' or 'weights' are skipped otherwise.
+                if self.server.benchmark_manager:
+                    self.server.benchmark_manager.evaluate_custom_metrics('round_end', **round_context)
                 
                 # State: EVALUATING -> ROUND_COMPLETE
                 if self.state_machine:
@@ -532,7 +543,11 @@ class CrypTFed:
         # Return the model produced by the last aggregation, not the model that
         # was broadcast at the start of the last round.
         final_model = self.model_fn()
-        final_model.set_weights(self._decrypt_global_weights())
+        final_weights = self._decrypt_global_weights()
+        final_model.set_weights(final_weights)
+        if self.server.benchmark_manager:
+            self.server.benchmark_manager.evaluate_custom_metrics(
+                'experiment_end', round_num=self.num_rounds, model=final_model, weights=final_weights)
         return final_model
 
     def evaluate_and_export(self, filename: str):
