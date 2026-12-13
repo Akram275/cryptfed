@@ -1,20 +1,26 @@
+"""Interface and shared helpers (chunking, key separation) of the FHE managers."""
 import copy
 from abc import ABC, abstractmethod
 from typing import List, Any
 import numpy as np
 
 class BaseFHEManager(ABC):
-    """Abstract Base Class for all FHE Managers."""
+    """Abstract base class for all FHE managers.
+
+    Subclasses build the crypto context and encrypt/decrypt lists of
+    chunks. The helpers here fix the chunk layout shared by every party and
+    keep the secret key out of the server's copy (public_view).
+    """
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):
         self.benchmark_manager = benchmark_manager
         self._public_context = None
         self._secret_key = None
         self.security_level = security_level
-        self.slot_count = 0 # To be set by concrete class
+        self.slot_count = 0  # set by the subclass once the context exists
 
     @abstractmethod
     def generate_crypto_context_and_keys(self) -> None:
-        pass
+        """Create the crypto context and, in single-key mode, the key pair."""
 
     @abstractmethod
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
@@ -70,6 +76,7 @@ class BaseFHEManager(ABC):
 
     @property
     def has_secret_key(self) -> bool:
+        """True if this copy of the manager can decrypt."""
         return self._secret_key is not None
 
     def public_view(self) -> 'BaseFHEManager':
@@ -89,6 +96,7 @@ class BaseFHEManager(ABC):
             raise PermissionError(f"{type(self).__name__} holds no secret key: only key-holding clients can decrypt.")
 
     def get_public_context(self) -> dict:
+        """Return what clients need to encrypt: the crypto context and public key."""
         if not self._public_context:
             raise ValueError("Cryptographic context has not been generated yet.")
         return self._public_context
