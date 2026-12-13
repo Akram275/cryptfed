@@ -49,6 +49,7 @@ class CompiledAggregator(BaseAggregator):
 
     @property
     def metrics(self) -> Dict[str, str]:
+        """Client metrics the rule reads: name -> 'encrypted' or 'plain'."""
         return self.rule.metrics
 
     def aggregate(self, updates: List[Any], weights: List[float], **kwargs):
