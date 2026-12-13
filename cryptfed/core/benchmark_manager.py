@@ -63,7 +63,10 @@ class BenchmarkManager:
                 'Memory Growth Rate', 'Garbage Collection Time'
             }
         }
-        
+        self.logger.info(
+            f"BenchmarkManager initialized with profiles: {[p.name for p in self.active_profiles]}"
+        )
+
     def register_metric(self, name: str, fn: Callable, profile: BenchmarkProfile,
                        trigger: str = 'round_end', unit: str = '', 
                        requires: List[str] = None, **kwargs):
@@ -123,30 +126,6 @@ class BenchmarkManager:
                 self.log_event('custom', name, value, metric['unit'])
             except Exception as e:
                 self.logger.warning(f"Failed to evaluate metric {name}: {str(e)}")
-
-        # metrics grouped by profile
-        self.profile_metrics: Dict[BenchmarkProfile, Set[str]] = {
-            BenchmarkProfile.FHE_COMPUTATION: {
-                'Encryption Time', 'Decryption Time', 'Homomorphic Operation Time',
-                'Key Generation Time', 'Context Generation Time'
-            },
-            BenchmarkProfile.FHE_BANDWIDTH: {
-                'Ciphertext Size', 'Public Key Size', 'Private Key Size',
-                'Evaluation Key Size', 'Network Transfer Size'
-            },
-            BenchmarkProfile.MODEL_PERFORMANCE: {
-                'Model Accuracy', 'Model Loss', 'Training Time',
-                'Convergence Rate', 'Client Update Size'
-            },
-            BenchmarkProfile.MEMORY_USAGE: {
-                'Peak Memory Usage', 'Average Memory Usage',
-                'Memory Growth Rate', 'Garbage Collection Time'
-            }
-        }
-
-        self.logger.info(
-            f"BenchmarkManager initialized with profiles: {[p.name for p in self.active_profiles]}"
-        )
 
     # ---- basic operations -------------------------------------------------
     def set_round(self, round_num: int):
