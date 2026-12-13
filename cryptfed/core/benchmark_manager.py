@@ -438,15 +438,16 @@ class BenchmarkManager:
                 return None
 
             summary = df.groupby('metric').agg(mean_value=('value', 'mean'), std_value=('value', 'std')).reset_index()
-            fig, ax = plt.subplots()
-            if plot_type == 'radar' and len(summary) > 2:
-                # simple radar plot implementation
+            radar = plot_type == 'radar' and len(summary) > 2
+            # The radar needs polar axes from the start: adding them afterwards
+            # left an empty Cartesian frame underneath.
+            fig, ax = plt.subplots(subplot_kw={'projection': 'polar'} if radar else {})
+            if radar:
                 labels = summary['metric'].tolist()
                 values = summary['mean_value'].values
                 angles = np.linspace(0, 2 * np.pi, len(values), endpoint=False)
                 values = np.concatenate((values, [values[0]]))
                 angles = np.concatenate((angles, [angles[0]]))
-                ax = plt.subplot(111, projection='polar')
                 ax.plot(angles, values)
                 ax.fill(angles, values, alpha=0.25)
                 ax.set_xticks(angles[:-1])

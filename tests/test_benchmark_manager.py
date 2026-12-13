@@ -168,3 +168,12 @@ def test_plots_return_open_figures_and_leave_global_style_alone():
         plt.close(fig)
     assert plt.rcParams['axes.grid'] == grid
     assert BenchmarkManager().plot_time_series('Encryption Time') is None
+
+
+def test_radar_summary_has_a_single_polar_axes():
+    import matplotlib
+    matplotlib.use('Agg')
+    bm = _two_round_log()
+    bm.log_event('Server', 'Refresh Time', 1.0)
+    fig = bm.plot_profile_summary(BenchmarkProfile.FHE_COMPUTATION, plot_type='radar')
+    assert [a.name for a in fig.axes] == ['polar']
