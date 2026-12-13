@@ -1,3 +1,4 @@
+"""Threshold BFV manager (fixed-point encoding in integer_encoding)."""
 from typing import Any
 
 from .base_fhe_manager import BaseFHEManager
