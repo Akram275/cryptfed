@@ -475,8 +475,38 @@ natural groups such as regions or hospitals).
 
 CrypTFed provides comprehensive benchmarking across multiple dimensions:
 
-- **FHE Performance**: Encryption/decryption times, key generation
-- **Network Overhead**: Ciphertext sizes, bandwidth usage  
+- **FHE Performance**: Encryption/decryption times, key generation, refreshes
+- **Network Overhead**: Ciphertext sizes, bandwidth usage, key-share traffic
 - **Model Quality**: Accuracy, loss, convergence rates
 - **System Resources**: Memory usage, computation time
+
+Every event is stored with its round, the component that logged it, the metric, a value
+and a unit. After a session:
+
+```python
+bm = orchestrator.server.benchmark_manager
+bm.summarize()                       # count, mean, std, min, max, sum per metric
+bm.per_round()                       # one row per round, one column per metric
+bm.export_all("results/run.csv")     # run.csv (every event), run_summary.csv, run_rounds.csv
+bm.plot_round_comparison("Encryption Time", save_path="figs/encryption.png")
+```
+
+`orchestrator.evaluate_and_export("run.csv")` writes the same three files. Missing folders
+are created, and every plot returns the figure when no `save_path` is given.
+
+Custom metrics are computed by the orchestrator after every round (or once at the end):
+
+```python
+from cryptfed.core.benchmark_manager import BenchmarkManager, BenchmarkProfile
+
+bm = BenchmarkManager()
+bm.register_metric("Weight Norm",
+                   lambda weights: sum(float((w ** 2).sum()) for w in weights) ** 0.5,
+                   BenchmarkProfile.MODEL_PERFORMANCE, requires=["weights"])
+orchestrator = CrypTFed(..., benchmark_manager=bm)
+```
+
+A `round_end` metric can ask for `round_num`, `clients`, and, when test data is given,
+`model`, `weights`, `accuracy` and `loss`. Passing `profiles=[...]` to `BenchmarkManager`
+logs only the metrics of those profiles.
 
