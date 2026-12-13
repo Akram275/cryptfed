@@ -1,3 +1,4 @@
+"""Krum on CKKS ciphertexts, decrypting only the pairwise distances."""
 from .base_aggregator import BaseAggregator
 from .krum import resolve_krum_f, krum_scores
 from typing import Any, Callable, List, Optional
