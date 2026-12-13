@@ -1,3 +1,9 @@
+"""The federated server: holds the encrypted global model and aggregates.
+
+The server never holds a secret key. In single-key mode it keeps a public
+view of the FHE manager; in threshold mode it only relays public shares
+between the key holders (ThresholdChannel).
+"""
 from typing import Callable, List, Any, Dict, Optional
 import numpy as np
 import time
@@ -138,6 +144,7 @@ class FederatedServer:
 
     @property
     def model_size(self) -> int:
+        """Number of parameters of the model."""
         return int(sum(w.size for w in self._model_template.get_weights()))
 
     def prepare_compiled_aggregation(self, clients_per_round: int, weights: List[float] = None):
@@ -145,7 +152,14 @@ class FederatedServer:
         return self.aggregator.prepare(clients_per_round, self.model_size,
                                        self.fhe_manager if self.use_fhe else None, weights=weights)
 
-    def init_session(self, clients: List[FederatedClient] = []):
+    def init_session(self, clients: Optional[List[FederatedClient]] = None):
+        """Create the crypto context and keys for the session (nothing without FHE).
+
+        Single-key mode: clients[0] generates the key pair and shares it with
+        the clients. Threshold mode: the first threshold_parties clients become
+        key holders and run the dealer-free key generation.
+        """
+        clients = clients or []
         # State: UNINITIALIZED -> INITIALIZING_CRYPTO or IDLE
         if self.state_machine:
             if self.use_fhe:
@@ -185,6 +199,7 @@ class FederatedServer:
             self.state_machine.transition_to(ServerState.CRYPTO_READY)
     
     def initialize_encrypted_global_model(self):
+        """Encrypt the initial model under the session's public key."""
         initial_weights_list = self._model_template.get_weights()
         if not self.use_fhe:
             self.encrypted_global_model = initial_weights_list
@@ -349,6 +364,7 @@ class FederatedServer:
         return out
 
     def get_public_context(self) -> dict:
+        """What clients need to encrypt: the context (and, single-key, the public key)."""
         if not self.use_fhe: return None
         if self.crypto_setting == "threshold":
             if not self.fhe_manager.cc: raise ValueError("CryptoContext not generated.")
