@@ -1,3 +1,4 @@
+"""FoolsGold sybil defence on plaintext updates."""
 from .base_aggregator import BaseAggregator
 from typing import Any, Dict, List, Optional
 import numpy as np
@@ -22,8 +23,8 @@ class FoolsGold(BaseAggregator):
 
     The new global model is the global model plus the alpha-weighted average
     of the updates. Sample counts are ignored, as in the paper. FoolsGold
-    targets colluding sybils; a single attacker is not a sybil and is not
-    singled out (but, unlike before, it is not rewarded either).
+    targets colluding sybils: a single attacker is not singled out, but it
+    is not rewarded either.
 
     Note: This requires plaintext updates, client identities and the global
     model each round, and keeps per-client state across rounds.
