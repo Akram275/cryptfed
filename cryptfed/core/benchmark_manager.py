@@ -407,6 +407,7 @@ class BenchmarkManager:
 
     def plot_time_series(self, metric_names: Union[str, List[str]], components: Optional[List[str]] = None,
                          rolling_window: Optional[int] = None, save_path: Optional[Union[str, Path]] = None):
+        """Plot metrics against wall-clock time, optionally smoothed by a rolling mean."""
         with self.setup_plot_style():
             plt = _pyplot()
             df = self.get_benchmark_data()
@@ -445,6 +446,8 @@ class BenchmarkManager:
 
     def plot_round_comparison(self, metric_name: str, group_by: str = 'component_id', plot_type: str = 'box',
                               save_path: Optional[Union[str, Path]] = None):
+        """Plot a metric per round: a box (or violin) per round, or a line of
+        round means when plot_type='line' or there is one value per round."""
         with self.setup_plot_style():
             plt = _pyplot()
             df = self.get_benchmark_data()
@@ -488,6 +491,7 @@ class BenchmarkManager:
 
     def plot_profile_summary(self, profile: BenchmarkProfile, plot_type: str = 'bar',
                              save_path: Optional[Union[str, Path]] = None):
+        """Plot the mean (and std) of every metric of a profile as bars or a radar."""
         with self.setup_plot_style():
             plt = _pyplot()
             df = self.get_benchmark_data(profile)
@@ -517,6 +521,7 @@ class BenchmarkManager:
             return self._finish(fig, save_path)
 
     def plot_correlation_matrix(self, profile: Optional[BenchmarkProfile] = None, save_path: Optional[Union[str, Path]] = None):
+        """Plot the correlation between metrics, using their per-round means."""
         with self.setup_plot_style():
             plt = _pyplot()
             df = self.get_benchmark_data(profile)
