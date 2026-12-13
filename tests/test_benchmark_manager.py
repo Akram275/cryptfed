@@ -49,3 +49,38 @@ def test_export_to_csv_creates_directories_and_returns_path(tmp_path):
 def test_export_to_csv_without_data_returns_none(tmp_path):
     assert BenchmarkManager().export_to_csv(tmp_path / 'x.csv') is None
     assert not (tmp_path / 'x.csv').exists()
+
+
+def _two_round_log():
+    bm = BenchmarkManager()
+    bm.log_event('Session', 'Key Generation Time', 2.0, unit='seconds')
+    for r in (1, 2):
+        bm.set_round(r)
+        for c, t in (('c0', 1.0), ('c1', 3.0)):
+            bm.log_event(c, 'Encryption Time', t * r, unit='seconds')
+        bm.log_event('Evaluation', 'Model Accuracy', 50.0 + r, unit='%')
+    return bm
+
+
+def test_summarize_and_per_round():
+    bm = _two_round_log()
+    summary = bm.summarize().set_index('metric')
+    enc = summary.loc['Encryption Time']
+    assert (enc['count'], enc['mean'], enc['max'], enc['sum'], enc['unit']) == (4, 3.0, 6.0, 12.0, 'seconds')
+    per_client = bm.summarize(by=['metric', 'component_id'])
+    assert len(per_client[per_client.metric == 'Encryption Time']) == 2
+
+    rounds = bm.per_round()
+    assert list(rounds['round']) == [0, 1, 2]
+    assert list(rounds['Model Accuracy'][1:]) == [51.0, 52.0]
+    assert list(bm.per_round('sum')['Encryption Time'][1:]) == [4.0, 8.0]
+
+
+def test_summary_and_round_exports(tmp_path):
+    import pandas as pd
+    bm = _two_round_log()
+    s = bm.export_summary_csv(tmp_path / 'out' / 'summary.csv')
+    r = bm.export_rounds_csv(tmp_path / 'out' / 'rounds.csv', agg='sum')
+    assert set(pd.read_csv(s).metric) == {'Key Generation Time', 'Encryption Time', 'Model Accuracy'}
+    assert list(pd.read_csv(r)['Encryption Time'].dropna()) == [4.0, 8.0]
+    assert BenchmarkManager().export_summary_csv(tmp_path / 'none.csv') is None

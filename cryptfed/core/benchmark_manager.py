@@ -235,6 +235,59 @@ class BenchmarkManager:
         self.logger.info(f"Exported benchmark data to {path}")
         return path
 
+    def summarize(self, by: Union[str, List[str]] = 'metric',
+                  filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
+        """Return count, mean, std, min, max and total of each metric.
+
+        by groups the events, for example 'metric' (the default) or
+        ['metric', 'component_id'] for one row per client and metric. The
+        unit column is kept.
+        """
+        df = self.get_benchmark_data(filter_profile)
+        if df.empty:
+            return pd.DataFrame()
+        keys = [by] if isinstance(by, str) else list(by)
+        stats = df.groupby(keys)['value'].agg(['count', 'mean', 'std', 'min', 'max', 'sum'])
+        units = df.groupby(keys)['unit'].first()
+        return stats.join(units).reset_index()
+
+    def per_round(self, agg: str = 'mean',
+                  filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
+        """Return one row per round and one column per metric.
+
+        Each cell aggregates the metric's events of that round with agg
+        ('mean', 'sum', 'max', ...). Events logged before the first round
+        (key generation, setup) are in round 0.
+        """
+        df = self.get_benchmark_data(filter_profile)
+        if df.empty:
+            return pd.DataFrame()
+        table = df.pivot_table(index='round', columns='metric', values='value', aggfunc=agg)
+        table.columns.name = None
+        return table.reset_index()
+
+    def export_summary_csv(self, filepath: Union[str, Path], by: Union[str, List[str]] = 'metric',
+                           filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+        """Write summarize(by) to a CSV file. Returns the path, or None."""
+        df = self.summarize(by, filter_profile)
+        if df.empty:
+            self.logger.warning("No benchmark data to summarize")
+            return None
+        path = self._prepare_path(filepath)
+        df.to_csv(path, index=False)
+        return path
+
+    def export_rounds_csv(self, filepath: Union[str, Path], agg: str = 'mean',
+                          filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+        """Write per_round(agg) to a CSV file. Returns the path, or None."""
+        df = self.per_round(agg, filter_profile)
+        if df.empty:
+            self.logger.warning("No benchmark data to tabulate per round")
+            return None
+        path = self._prepare_path(filepath)
+        df.to_csv(path, index=False)
+        return path
+
     # ---- plotting helpers -------------------------------------------------
     def setup_plot_style(self):
         plt.style.use('default')
