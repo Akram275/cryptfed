@@ -32,3 +32,20 @@ def test_orchestrator_evaluates_custom_metrics(test_data):
     assert list(df[df.metric == 'Weight Norm']['round']) == [1, 2]
     assert list(df[df.metric == 'Clients Seen'].value) == [3.0, 3.0]
     assert len(df[df.metric == 'Final Norm']) == 1
+
+
+def test_export_to_csv_creates_directories_and_returns_path(tmp_path):
+    import pandas as pd
+    bm = BenchmarkManager()
+    bm.set_round(1)
+    bm.log_event('c0', 'Encryption Time', 0.5, unit='seconds', tags={'scheme': 'ckks'})
+    path = bm.export_to_csv(tmp_path / 'nested' / 'dir' / 'run.csv')
+    assert path == tmp_path / 'nested' / 'dir' / 'run.csv' and path.exists()
+    df = pd.read_csv(path)
+    assert list(df.columns) == BenchmarkManager.CORE_COLUMNS + ['scheme']
+    pd.Timestamp(df.timestamp[0])  # ISO 8601 parses back
+
+
+def test_export_to_csv_without_data_returns_none(tmp_path):
+    assert BenchmarkManager().export_to_csv(tmp_path / 'x.csv') is None
+    assert not (tmp_path / 'x.csv').exists()

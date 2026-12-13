@@ -205,14 +205,35 @@ class BenchmarkManager:
             df = df[df['metric'].isin(metrics)]
         return df
 
-    def export_to_csv(self, filepath: Union[str, Path], filter_profile: Optional[BenchmarkProfile] = None):
+    #: Column order of the event table: the fixed fields first, then any tags.
+    CORE_COLUMNS = ['timestamp', 'round', 'component_id', 'metric', 'value', 'unit']
+
+    @staticmethod
+    def _prepare_path(filepath: Union[str, Path]) -> Path:
+        """Return filepath as a Path, creating its parent directory if needed."""
         path = Path(filepath)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def export_to_csv(self, filepath: Union[str, Path],
+                      filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+        """Write every logged event to a CSV file, one row per event.
+
+        Columns are timestamp (ISO 8601), round, component_id, metric, value
+        and unit, followed by any tag columns. Missing parent directories are
+        created. Returns the path written, or None when there is no data.
+        """
         df = self.get_benchmark_data(filter_profile)
         if df.empty:
             self.logger.warning("No benchmark data to export")
-            return
+            return None
+        path = self._prepare_path(filepath)
+        extra = [c for c in df.columns if c not in self.CORE_COLUMNS]
+        df = df[self.CORE_COLUMNS + extra].copy()
+        df['timestamp'] = pd.to_datetime(df['timestamp']).map(lambda t: t.isoformat())
         df.to_csv(path, index=False)
         self.logger.info(f"Exported benchmark data to {path}")
+        return path
 
     # ---- plotting helpers -------------------------------------------------
     def setup_plot_style(self):
