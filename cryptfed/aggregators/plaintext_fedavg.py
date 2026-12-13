@@ -1,3 +1,4 @@
+"""Weighted federated averaging on plaintext updates (the no-FHE baseline)."""
 from .base_aggregator import BaseAggregator
 from typing import List
 import numpy as np
@@ -12,7 +13,7 @@ class PlaintextFedAvg(BaseAggregator):
     """
     @property
     def requires_plaintext_updates(self) -> bool:
-        return True # This aggregator only works on plaintext data.
+        return True
 
     def aggregate(self, updates: List[np.ndarray], weights: List[float], **kwargs) -> np.ndarray:
         """
@@ -27,12 +28,11 @@ class PlaintextFedAvg(BaseAggregator):
 
         total_weight = sum(weights)
         if total_weight == 0:
-            return updates[0] # Avoid division by zero, although unlikely
+            # Every client has weight 0: keep the first update rather than divide by 0.
+            return updates[0]
 
-        # Create a zero vector of the correct shape
         weighted_sum = np.zeros_like(updates[0], dtype=np.float64)
 
-        # Calculate the weighted sum of all model vectors
         for update, weight in zip(updates, weights):
             weighted_sum += update * weight
 
