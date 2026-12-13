@@ -62,7 +62,8 @@ class CrypTFed:
                  benchmark_manager: object = None,
                  allow_individual_decryption: bool = False,
                  custom_aggregation: Any = None,
-                 decryption_threshold: int = None):
+                 decryption_threshold: int = None,
+                 threshold_sharing: str = "shamir"):
         """
         custom_aggregation: a rule written with @aggregation (cryptfed.compiler).
             It is compiled into an optimised graph for the session's scheme and
@@ -71,10 +72,15 @@ class CrypTFed:
             threshold), or with use_fhe=False to run it in numpy.
         decryption_threshold: in threshold mode, how many of the
             threshold_parties key holders must take part in a decryption or a
-            refresh (default: all of them). With t < n the joint key is split
-            into C(n, t-1) replicated shares (see core/threshold_channel.py),
-            so any t key holders can decrypt and any t-1 learn nothing. Set a
-            key holder's `online` attribute to False to simulate a dropout.
+            refresh (default: all of them). Any t key holders can then decrypt
+            and any t-1 learn nothing. Set a key holder's `online` attribute
+            to False to simulate a dropout.
+        threshold_sharing: how the joint key is shared when t < n (see
+            core/threshold_channel.py). 'shamir' (default): every key holder
+            gets one Shamir share of the key (Mouchet et al.), and a
+            decryption fuses t partial shares. 'replicated': C(n, t-1)
+            additive shares, each held by n - t + 1 key holders, all fused at
+            every decryption; it uses only OpenFHE's public API.
         """
 
         self.model_fn = model_fn
@@ -97,7 +103,8 @@ class CrypTFed:
             enable_benchmarking=enable_benchmarking, benchmark_manager=benchmark_manager,
             protocol_coordinator=self.protocol_coordinator,
             custom_aggregation=custom_aggregation,
-            decryption_threshold=decryption_threshold
+            decryption_threshold=decryption_threshold,
+            threshold_sharing=threshold_sharing
         )
         self._check_aggregator_compatibility()
 

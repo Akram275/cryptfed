@@ -200,5 +200,5 @@ def test_coordinate_wise_median_session_with_a_key_holder_offline(test_data):
                             decryption_threshold=2, fhe_scheme='threshold_ckks', custom_aggregation=median3)
     enc = orchestrator.run()
     assert orchestrator.server.aggregator.last_stats['refresh'] > 0
-    assert clients[2].key_shares
+    assert clients[2].shamir_point is not None      # it holds a Shamir share of the key
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)

@@ -77,6 +77,13 @@ class FederatedClient:
         # by share index (one share per key holder with an n-of-n threshold,
         # several replicated ones with t < n, see core/threshold_channel.py).
         self.key_shares: Dict[int, Any] = {}
+        # Shamir t-of-n (core/shamir.py): this key holder's evaluation point and
+        # Shamir share of the joint key, and the Lagrange-scaled keys of the
+        # active sets it has been part of.
+        self.shamir_point: Optional[int] = None
+        self._shamir: Optional[Dict[str, Any]] = None
+        self._shamir_received: Dict[int, Any] = {}
+        self._active_keys: Dict[Tuple[int, ...], Any] = {}
         # A key holder that is offline takes no part in threshold decryptions
         # and refreshes (to simulate dropouts); any `threshold` online key
         # holders suffice.
@@ -196,7 +203,8 @@ class FederatedClient:
 
     @property
     def secret_key_share(self) -> Any:
-        """The client's key share with an n-of-n threshold (its only one); None if it holds none."""
+        """The client's additive key share with an n-of-n threshold (its only
+        one); None if it holds none (or holds a Shamir share instead)."""
         if not self.key_shares:
             return None
         if len(self.key_shares) > 1:
@@ -255,20 +263,69 @@ class FederatedClient:
             return cc.GetEvalSumKeyMap(sk.GetKeyTag())
         return cc.MultiEvalSumKeyGen(sk, accumulated_keys, sk.GetKeyTag())
 
+    # --- Shamir t-of-n (Mouchet et al.), see core/shamir.py ---
+    def deal_shamir_shares(self, points: Dict[int, int], t: int) -> Dict[int, Any]:
+        """Re-share this key holder's additive key share with a Shamir t-of-n
+        sharing. points: key holder index -> evaluation point (this one's
+        included). Returns, per point, the share to send to that key holder
+        over a private channel (this key holder's own share included)."""
+        from . import shamir
+        sk = self._share(None)
+        template, moduli, towers = shamir.key_to_towers(sk)
+        self._shamir = {'template': template, 'moduli': moduli}
+        return shamir.deal(towers, moduli, sorted(points.values()), t)
+
+    def receive_shamir_share(self, from_point: int, towers: Any):
+        """A Shamir share of another key holder's additive share, at this key holder's point."""
+        self._shamir_received[from_point] = towers
+
+    def finish_shamir(self, point: int, num_holders: int):
+        """Sum the received shares into this key holder's Shamir share of the
+        joint key, and erase the additive share, which is no longer needed."""
+        from . import shamir
+        if len(self._shamir_received) != num_holders:
+            raise RuntimeError(f"Client {self.client_id} received {len(self._shamir_received)} Shamir shares, "
+                               f"expected {num_holders}.")
+        self._shamir['share'] = shamir.add(list(self._shamir_received.values()), self._shamir['moduli'])
+        self._shamir_received = {}
+        self.shamir_point = point
+        self.key_shares = {}
+        self._active_keys = {}
+
+    def _active_key(self, active_points: Tuple[int, ...]) -> Any:
+        """This key holder's additive share of the joint key within the active
+        set: its Shamir share times its Lagrange coefficient at 0."""
+        from . import shamir
+        if self._shamir is None or 'share' not in self._shamir:
+            raise RuntimeError(f"Client {self.client_id} does not hold a Shamir key share.")
+        key = self._active_keys.get(active_points)
+        if key is None:
+            moduli = self._shamir['moduli']
+            factors = [shamir.lagrange_at_zero(active_points, self.shamir_point, q) for q in moduli]
+            key = shamir.towers_to_key(self._shamir['template'],
+                                       shamir.scale(self._shamir['share'], moduli, factors))
+            self._active_keys = {active_points: key}     # keep the latest active set only
+        return key
+
+    def _key_for(self, share_id: Optional[int], active: Optional[Tuple[int, ...]]) -> Any:
+        return self._active_key(tuple(active)) if active is not None else self._share(share_id)
+
     def get_refresh_shares(self, cc: Any, c1_parts: List[Any], randoms: List[Any],
-                           share_id: Optional[int] = None) -> List[Any]:
-        """Key holder's part of an interactive refresh (ThresholdChannel.refresh), with one key share."""
-        sk = self._share(share_id)
+                           share_id: Optional[int] = None, active: Optional[Tuple[int, ...]] = None) -> List[Any]:
+        """Key holder's part of an interactive refresh (ThresholdChannel.refresh),
+        with one replicated share, or with its Shamir share within an active set."""
+        sk = self._key_for(share_id, active)
         return [cc.IntMPBootDecrypt(sk, c1, a) for c1, a in zip(c1_parts, randoms)]
 
     def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False,
-                             share_id: Optional[int] = None) -> Any:
+                             share_id: Optional[int] = None, active: Optional[Tuple[int, ...]] = None) -> Any:
         """Partial decryption of one ciphertext with one of this client's key shares.
 
         Exactly one share per ciphertext produces the lead partial decryption;
-        the others produce main ones.
+        the others produce main ones. With Shamir sharing, `active` is the set
+        of evaluation points of the key holders taking part.
         """
-        sk = self._share(share_id)
+        sk = self._key_for(share_id, active)
         raw_ciphertext = ciphertext.data if isinstance(ciphertext, onp.FHETensor) else ciphertext
         if lead:
             return cc.MultipartyDecryptLead([raw_ciphertext], sk)[0]
