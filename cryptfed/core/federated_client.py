@@ -1,3 +1,10 @@
+"""A federated client: local training, encryption, and key-holder duties.
+
+Clients train on their own data, encrypt their update and send it to the
+server. Some clients also hold key material: in single-key mode every client
+holds the shared key pair, in threshold mode the key holders hold shares
+of the joint key and take part in decryptions and refreshes.
+"""
 from typing import List, Callable, Any, Tuple, Dict, Optional
 import numpy as np
 import time
@@ -17,9 +24,31 @@ except ImportError:
     ClientState = None
 
 class FederatedClient:
-    """
-    Represents a client in the FL system, with optional Byzantine behavior and
-    full support for single-key and threshold FHE protocols.
+    """A client of the federation, optionally Byzantine.
+
+    Args:
+        client_id: Unique name of the client (used in logs and benchmarks).
+        model_fn: Builds a fresh compiled Keras model.
+        x_train, y_train: Local training data, truncated to a multiple of the
+            batch size (32). The number of samples kept is the client's
+            aggregation weight.
+        local_epochs: Local epochs per round.
+        local_lr: Learning rate of the local optimiser.
+        verbose: Keras verbosity during local training.
+        chunking_strategy: Only 'flatten' (one shared chunk layout).
+        byzantine: Makes the client run attack_type every round.
+        attack_type: 'sign_flipping', 'random_noise' (attack_args: scale),
+            'gradient_ascent' or 'label_shuffling'.
+        attack_args: Parameters of the attack.
+        deterministic_seed: Seeds the local training for reproducibility.
+        use_payload_mode: Send a payload (model update plus statistics, see
+            core/payload.py) instead of a bare update; needed by custom
+            aggregation rules that read client metrics.
+        validation_data: (x_val, y_val) used for the payload's local metrics.
+        custom_metrics_fn: f(model, validation_data, previous_weights=...) ->
+            dict of extra payload metrics.
+        proximal_mu: FedProx coefficient of (mu/2) ||w - w_global||^2
+            (0 disables it; FedProx sets it for every client).
     """
     def __init__(self, client_id: str, model_fn: Callable, x_train: np.ndarray, y_train: np.ndarray, local_epochs: int,
                  local_lr: float = 0.001,
@@ -27,7 +56,7 @@ class FederatedClient:
                  chunking_strategy: str = 'flatten',
                  byzantine: bool = False, attack_type: str = None, attack_args: Dict = None,
                  deterministic_seed: int = None,
-                 use_payload_mode: bool = False, #Payload mode allows for more modularity
+                 use_payload_mode: bool = False,
                  validation_data: Tuple = None,
                  custom_metrics_fn: Callable = None,
                  proximal_mu: float = 0.0):
@@ -170,6 +199,7 @@ class FederatedClient:
         self.connect_to_server({}, fhe_manager)
 
     def connect_to_server(self, public_context: dict, fhe_manager: Any):
+        """Receive the session's public context and the manager used to encrypt (None: plaintext)."""
         # State: UNINITIALIZED -> CONNECTING
         if self.state_machine:
             self.state_machine.transition_to(ClientState.CONNECTING)
@@ -370,6 +400,8 @@ class FederatedClient:
         return y_shuffled
 
     def execute_training_round(self, global_model_weights: List[np.ndarray]) -> Tuple[Any, float]:
+        """Train on the global model, apply the attack if any, and return
+        (encrypted update or payload, weight)."""
         # State: IDLE -> RECEIVING_MODEL
         if self.state_machine:
             self.state_machine.transition_to(ClientState.RECEIVING_MODEL)
