@@ -177,3 +177,15 @@ def test_radar_summary_has_a_single_polar_axes():
     bm.log_event('Server', 'Refresh Time', 1.0)
     fig = bm.plot_profile_summary(BenchmarkProfile.FHE_COMPUTATION, plot_type='radar')
     assert [a.name for a in fig.axes] == ['polar']
+
+
+def test_final_accuracy_uses_the_same_unit_as_model_accuracy(test_data, tmp_path):
+    from cryptfed import CrypTFed
+    from conftest import make_clients, make_model
+    orch = CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
+                    use_fhe=False, num_rounds=1)
+    orch.run()
+    orch.evaluate_and_export(str(tmp_path / 'run.csv'))
+    df = orch.server.benchmark_manager.get_benchmark_data().set_index('metric')
+    assert df.loc['Final Accuracy', 'unit'] == df.loc['Model Accuracy', 'unit'] == '%'
+    assert abs(df.loc['Final Accuracy', 'value'] - df.loc['Model Accuracy', 'value']) < 1e-6

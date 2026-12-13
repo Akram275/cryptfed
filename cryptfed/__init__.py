@@ -560,7 +560,8 @@ class CrypTFed:
         logger.info(f"Final Global Model Accuracy: {accuracy:.4f}")
 
         if self.server.benchmark_manager:
-            self.server.benchmark_manager.log_event('Evaluation', 'Final Accuracy', accuracy)
+            # Same unit as the per-round 'Model Accuracy'.
+            self.server.benchmark_manager.log_event('Evaluation', 'Final Accuracy', accuracy * 100, unit='%')
             self.server.export_benchmarks(filepath=filename)
             logger.info(f"\n Simulation complete. Benchmark data saved to '{filename}'.")
 
