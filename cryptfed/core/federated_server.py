@@ -273,7 +273,7 @@ class FederatedServer:
         elif getattr(self.aggregator, 'aggregates_whole_updates', False):
             new_encrypted_model = self.aggregator.aggregate_updates(
                 list(updates), list(weights), cc=self.fhe_manager.cc,
-                slot_count=self.fhe_manager.slot_count, decrypt_fn=decrypt_fn)
+                slot_count=self.fhe_manager.slot_count, decrypt_fn=decrypt_fn, client_ids=client_ids)
         else:
             num_chunks = len(updates[0])
             aggregated_chunks = []

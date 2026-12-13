@@ -197,6 +197,24 @@ def test_multi_krum_averages_the_m_best():
     assert 0.0 <= out[0] <= 2.0
 
 
+def test_krum_variants_report_client_ids_not_positions():
+    from cryptfed.aggregators.krum import Krum
+    from cryptfed.aggregators.multi_krum import MultiKrum
+    from cryptfed.core.benchmark_manager import BenchmarkManager
+    # Updates arrive in a shuffled order: position 1 belongs to client_7.
+    ups = [np.array([10.0]), np.array([1.0]), np.array([0.0]), np.array([2.0])]
+    ids = ['client_3', 'client_7', 'client_0', 'client_5']
+    bm = BenchmarkManager()
+    krum = Krum(f=0, benchmark_manager=bm)
+    krum.aggregate(ups, [1] * 4, client_ids=ids)
+    assert krum.selected_client_id == 'client_7'
+    row = bm.get_benchmark_data().set_index('metric').loc['Krum Selected Client']
+    assert (row['value'], row['client_id']) == (1.0, 'client_7')
+    multi = MultiKrum(f=0, m=2)
+    multi.aggregate(ups, [1] * 4, client_ids=ids)
+    assert sorted(multi.selected_client_ids) == ['client_0', 'client_7']
+
+
 def test_every_registered_aggregator_can_be_built():
     for name, cls in aggregator_registry.items():
         assert cls is not None, name

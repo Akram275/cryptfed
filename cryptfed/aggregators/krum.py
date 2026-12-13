@@ -53,6 +53,7 @@ class Krum(BaseAggregator):
         """
         super().__init__(benchmark_manager)
         self.f = f
+        self.selected_client_id = None  # client id of the last selected update
 
     @property
     def requires_plaintext_updates(self) -> bool:
@@ -73,15 +74,20 @@ class Krum(BaseAggregator):
 
         scores = krum_scores(pairwise_squared_distances(updates), f)
 
-        # Select the client with the smallest score
-        selected_idx = np.argmin(scores)
+        # Select the update with the smallest score. Updates arrive in the
+        # round's sampling order, so map the position back to a client id.
+        selected_idx = int(np.argmin(scores))
         new_global_model = updates[selected_idx]
+        client_ids = kwargs.get('client_ids')
+        self.selected_client_id = client_ids[selected_idx] if client_ids else None
 
         duration = time.time() - start_time
 
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Krum Aggregation Time', duration)
-            self.benchmark_manager.log_event('Server', 'Krum Selected Client', selected_idx)
+            self.benchmark_manager.log_event('Server', 'Krum Selected Client', selected_idx,
+                                             tags={'client_id': self.selected_client_id})
 
-        logging.getLogger(__name__).info(f"Krum aggregation finished in {duration:.4f}s. Selected client {selected_idx}.")
+        logging.getLogger(__name__).info(f"Krum aggregation finished in {duration:.4f}s. "
+                                         f"Selected update {selected_idx} (client {self.selected_client_id}).")
         return new_global_model

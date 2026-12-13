@@ -37,10 +37,12 @@ def test_secure_krum_matches_plaintext_krum_on_whole_updates(setting, scheme):
     vectors.append(outlier)
     payloads = [(m.encrypt(m.split_vector(v), f"c{i}"), 100) for i, v in enumerate(vectors)]
 
-    orch.server.aggregate_and_update(payloads, decrypt_fn=orch._decrypt_values)
+    ids = [f"client_{9 - i}" for i in range(len(vectors))]   # sampling order differs from ids
+    orch.server.aggregate_and_update(payloads, client_ids=ids, decrypt_fn=orch._decrypt_values)
 
     expected = int(np.argmin(krum_scores(pairwise_squared_distances(vectors), 1)))
     assert orch.server.aggregator.selected_client_idx == expected
+    assert orch.server.aggregator.selected_client_id == ids[expected]
     out = orch._decrypt_and_reconstruct(orch.server.get_encrypted_global_model())
     np.testing.assert_allclose(out, vectors[expected], atol=1e-4)
     np.testing.assert_allclose(orch.server.aggregator.last_distances,

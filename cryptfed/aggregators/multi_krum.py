@@ -25,6 +25,7 @@ class MultiKrum(BaseAggregator):
         super().__init__(benchmark_manager)
         self.f = f
         self.m = m
+        self.selected_client_ids = None  # client ids of the last averaged updates
 
     @property
     def requires_plaintext_updates(self) -> bool:
@@ -51,6 +52,8 @@ class MultiKrum(BaseAggregator):
         # Select the m clients with the smallest scores
         selected_indices = np.argsort(scores)[:m]
         selected_updates = [updates[i] for i in selected_indices]
+        client_ids = kwargs.get('client_ids')
+        self.selected_client_ids = [client_ids[i] for i in selected_indices] if client_ids else None
         
         # Average the selected updates
         new_global_model = np.mean(selected_updates, axis=0)
@@ -59,7 +62,9 @@ class MultiKrum(BaseAggregator):
 
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Multi-Krum Aggregation Time', duration)
-            self.benchmark_manager.log_event('Server', 'Multi-Krum Selected Clients', len(selected_indices))
+            self.benchmark_manager.log_event(
+                'Server', 'Multi-Krum Selected Clients', len(selected_indices),
+                tags={'client_id': ','.join(map(str, self.selected_client_ids or []))})
 
         logging.getLogger(__name__).info(f"Multi-Krum aggregation finished in {duration:.4f}s. Averaged {m} best updates.")
         return new_global_model

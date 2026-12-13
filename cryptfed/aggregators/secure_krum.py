@@ -39,7 +39,8 @@ class SecureKrum(BaseAggregator):
         """
         super().__init__(benchmark_manager)
         self.f = f
-        self.selected_client_idx = None
+        self.selected_client_idx = None   # position of the selected update in the round
+        self.selected_client_id = None    # its client id (when the server passes the ids)
         self.last_distances: Optional[np.ndarray] = None
 
     @property
@@ -71,6 +72,8 @@ class SecureKrum(BaseAggregator):
             slot_count: Number of slots per ciphertext.
             decrypt_fn: Decrypts a list of ciphertexts through the decryption
                 parties and returns their slot vectors.
+            client_ids (keyword, optional): Id of each update's client, in the
+                same order, used to report which client was selected.
 
         Returns:
             The encrypted update (list of chunks) of the selected client.
@@ -99,14 +102,21 @@ class SecureKrum(BaseAggregator):
         scores = krum_scores(distances, f)
         selected_idx = int(np.argmin(scores))
         self.selected_client_idx, self.last_distances = selected_idx, distances
+        # The updates arrive in the round's random sampling order, so the
+        # position alone does not identify the client.
+        client_ids = kwargs.get('client_ids')
+        self.selected_client_id = client_ids[selected_idx] if client_ids else None
 
         duration = time.time() - start_time
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Secure Krum Aggregation Time', duration)
-            self.benchmark_manager.log_event('Server', 'Secure Krum Selected Client', selected_idx)
+            self.benchmark_manager.log_event('Server', 'Secure Krum Selected Client', selected_idx,
+                                             tags={'client_id': self.selected_client_id})
 
-        logging.getLogger(__name__).info(f"Secure Krum aggregation finished in {duration:.4f}s. Selected client {selected_idx}.")
+        logging.getLogger(__name__).info(f"Secure Krum aggregation finished in {duration:.4f}s. "
+                                         f"Selected update {selected_idx} (client {self.selected_client_id}).")
         return encrypted_updates[selected_idx]
 
     def get_selected_client_info(self) -> dict:
-        return {"selected_client_idx": self.selected_client_idx, "algorithm": "Secure Krum"}
+        return {"selected_client_idx": self.selected_client_idx,
+                "selected_client_id": self.selected_client_id, "algorithm": "Secure Krum"}
