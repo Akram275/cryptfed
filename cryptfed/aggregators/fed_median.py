@@ -1,3 +1,4 @@
+"""Coordinate-wise median of plaintext updates."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import numpy as np
@@ -6,11 +7,12 @@ import logging
 
 class FedMedian(BaseAggregator):
     """
-    Implements Federated Median aggregation, a robust strategy against outliers.
-    This aggregator computes the coordinate-wise median of client updates.
-    
-    Note: This requires plaintext updates as median computation is not easily 
-    homomorphic.
+    Coordinate-wise median of the client updates, robust to outliers
+    (Yin et al., 2018). Weights are ignored.
+
+    This rule needs every update in the clear. For an encrypted median, write
+    the rule with cryptfed.compiler.median (CKKS, threshold mode), which
+    evaluates a sorting network on ciphertexts.
     """
     def __init__(self, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
