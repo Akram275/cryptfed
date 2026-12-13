@@ -96,3 +96,25 @@ def test_log_event_drops_non_numeric_values_and_keeps_core_columns():
     assert len(df) == 1
     row = df.iloc[0]
     assert (row['round'], row['tag_round'], row['scheme'], row['value']) == (0, 'x', 'bfv', 0.25)
+
+
+def test_profiles_match_names_and_suffixes_only():
+    P = BenchmarkProfile
+    bm = BenchmarkManager([P.FHE_BANDWIDTH])
+    assert bm.profiles_of('Round Time') == {P.FHE_COMPUTATION}
+    assert bm.profiles_of('Krum Aggregation Time') == {P.FHE_COMPUTATION}
+    assert bm.profiles_of('final accuracy') == {P.MODEL_PERFORMANCE}
+    assert bm.profiles_of('Krum Selected Client') == set()
+    assert bm.profiles_of('Key Share Distribution Bytes') == {P.FHE_BANDWIDTH}
+    for name in ('Round Time', 'Krum Selected Client', 'Network Transfer Size'):
+        bm.log_event('s', name, 1.0)
+    assert list(bm.get_benchmark_data().metric) == ['Network Transfer Size']
+
+
+def test_filter_profile_uses_the_same_rule():
+    bm = BenchmarkManager()
+    for name in ('Krum Aggregation Time', 'Model Accuracy', 'Krum Selected Client'):
+        bm.log_event('s', name, 1.0)
+    df = bm.get_benchmark_data(BenchmarkProfile.FHE_COMPUTATION)
+    assert list(df.metric) == ['Krum Aggregation Time']
+    assert len(bm.get_benchmark_data()) == 3

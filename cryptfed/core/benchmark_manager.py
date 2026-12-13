@@ -44,19 +44,21 @@ class BenchmarkManager:
         )
         self.logger = logging.getLogger(__name__)
         
-        # Initialize profile metrics
+        # Metric names of each profile. A metric may belong to several
+        # profiles; metrics matched by none are only logged under ALL.
         self.profile_metrics: Dict[BenchmarkProfile, Set[str]] = {
             BenchmarkProfile.FHE_COMPUTATION: {
                 'Encryption Time', 'Decryption Time', 'Homomorphic Operation Time',
-                'Key Generation Time', 'Context Generation Time'
+                'Key Generation Time', 'Context Generation Time', 'Setup Time',
+                'Refresh Time', 'Aggregation Compile Time', 'Round Time',
             },
             BenchmarkProfile.FHE_BANDWIDTH: {
                 'Ciphertext Size', 'Public Key Size', 'Private Key Size',
-                'Evaluation Key Size', 'Network Transfer Size'
+                'Evaluation Key Size', 'Network Transfer Size', 'Key Share Distribution Bytes',
             },
             BenchmarkProfile.MODEL_PERFORMANCE: {
-                'Model Accuracy', 'Model Loss', 'Training Time', 'Local Train Time',
-                'Convergence Rate', 'Client Update Size'
+                'Model Accuracy', 'Final Accuracy', 'Model Loss', 'Training Time',
+                'Local Train Time', 'Convergence Rate', 'Client Update Size'
             },
             BenchmarkProfile.MEMORY_USAGE: {
                 'Peak Memory Usage', 'Average Memory Usage',
@@ -131,33 +133,34 @@ class BenchmarkManager:
     def set_round(self, round_num: int):
         self.current_round = int(round_num)
 
-    def should_log_metric(self, metric_name: str) -> bool:
-        """Decide whether to log a metric based on active profiles.
+    #: Name endings that place a metric in a profile without listing it,
+    #: e.g. every aggregator's '<Rule> Aggregation Time'.
+    PROFILE_SUFFIXES = {
+        ' aggregation time': BenchmarkProfile.FHE_COMPUTATION,
+        ' size': BenchmarkProfile.FHE_BANDWIDTH,
+        ' bytes': BenchmarkProfile.FHE_BANDWIDTH,
+        ' memory usage': BenchmarkProfile.MEMORY_USAGE,
+    }
 
-        Matching is flexible: exact match, substring match, or token overlap
-        will allow common names like 'Final Accuracy' to match 'Model Accuracy'.
+    def profiles_of(self, metric_name: str) -> Set[BenchmarkProfile]:
+        """Return the profiles a metric belongs to (case-insensitive).
+
+        A metric belongs to a profile when it is listed in profile_metrics
+        (registered custom metrics included) or when its name ends with one
+        of PROFILE_SUFFIXES.
         """
+        name = metric_name.lower()
+        found = {profile for profile, names in self.profile_metrics.items()
+                 if name in {n.lower() for n in names}}
+        found.update(profile for suffix, profile in self.PROFILE_SUFFIXES.items()
+                     if name.endswith(suffix))
+        return found
+
+    def should_log_metric(self, metric_name: str) -> bool:
+        """Return True if the metric belongs to an active profile."""
         if BenchmarkProfile.ALL in self.active_profiles:
             return True
-        m_low = metric_name.lower()
-        # simple tokenization helper
-        def tokens(s: str):
-            return set([t for t in ''.join(c if c.isalnum() else ' ' for c in s.lower()).split() if t])
-
-        m_tokens = tokens(metric_name)
-        for profile in self.active_profiles:
-            if profile == BenchmarkProfile.ALL:
-                continue
-            for candidate in self.profile_metrics.get(profile, set()):
-                c_low = candidate.lower()
-                if m_low == c_low:
-                    return True
-                if c_low in m_low or m_low in c_low:
-                    return True
-                # token overlap
-                if m_tokens & tokens(candidate):
-                    return True
-        return False
+        return bool(self.profiles_of(metric_name) & self.active_profiles)
 
     def log_event(self, component_id: str, metric_name: str, value: float, unit: str = '',
                   tags: Optional[Dict[str, str]] = None):
@@ -211,8 +214,8 @@ class BenchmarkManager:
             return pd.DataFrame()
         df = pd.DataFrame(self.logs)
         if filter_profile and filter_profile != BenchmarkProfile.ALL:
-            metrics = self.profile_metrics.get(filter_profile, set())
-            df = df[df['metric'].isin(metrics)]
+            keep = df['metric'].map(lambda m: filter_profile in self.profiles_of(m))
+            df = df[keep]
         return df
 
     #: Column order of the event table: the fixed fields first, then any tags.
