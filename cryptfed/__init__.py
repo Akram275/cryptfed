@@ -1,3 +1,14 @@
+"""CrypTFed: federated learning with homomorphically encrypted aggregation.
+
+The entry point is the CrypTFed orchestrator, which runs a simulated
+session between FederatedClient objects and a FederatedServer that only
+ever sees ciphertexts. Custom aggregation rules are written with
+cryptfed.compiler.aggregation and compiled for the chosen FHE scheme.
+
+    from cryptfed import CrypTFed
+    orchestrator = CrypTFed(model_fn, clients, (x_test, y_test), fhe_scheme="ckks")
+    model = orchestrator.run()
+"""
 __version__ = "0.2.0"
 
 import numpy as np
@@ -65,6 +76,33 @@ class CrypTFed:
                  decryption_threshold: int = None,
                  threshold_sharing: str = "shamir"):
         """
+        Args:
+            model_fn: Builds a fresh compiled Keras model (called by the server,
+                the clients and for evaluation).
+            clients: The FederatedClient objects taking part.
+            test_data: (x_test, y_test) used to evaluate the global model after
+                every round, or (None, None) to skip evaluation.
+            crypto_setting: 'single_key' (one key pair shared by the clients)
+                or 'threshold' (dealer-free key shared by threshold_parties
+                key-holding clients).
+            threshold_parties: Number of key holders in threshold mode.
+            aggregator_name: A name from cryptfed.aggregators.aggregator_registry,
+                or 'auto' for weighted FedAvg suited to the scheme.
+            aggregator_args: Keyword arguments for the aggregator's constructor.
+            use_fhe: False runs the same session without encryption (baseline).
+            fhe_scheme: 'ckks', 'bfv', 'bgv' (single key) or 'threshold_ckks',
+                'threshold_bfv', 'threshold_bgv'.
+            num_rounds: Number of federated rounds.
+            client_sampling_proportion: Fraction of the clients sampled each round.
+            enable_benchmarking: Log timings, sizes and accuracy to a
+                BenchmarkManager (orchestrator.server.benchmark_manager).
+            benchmark_manager: Use this BenchmarkManager instead of a new one,
+                e.g. one with custom metrics registered.
+            allow_individual_decryption: Lets an aggregator that needs plaintext
+                updates (median, Krum, FLAME, ...) run under FHE by decrypting
+                every client update. Off by default because it defeats the
+                purpose of encrypting them.
+
         custom_aggregation: a rule written with @aggregation (cryptfed.compiler).
             It is compiled into an optimised graph for the session's scheme and
             the context is sized for it; use it instead of aggregator_name.
