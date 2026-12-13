@@ -31,4 +31,5 @@ class FedAvgMomentum(SecureCkksFedAvg):
         return super().aggregate(encrypted_updates, weights, **kwargs)
 
     def server_update(self, aggregated: np.ndarray, previous: np.ndarray) -> np.ndarray:
+        """Apply the momentum step to the decrypted aggregate."""
         return self.momentum.step(aggregated, previous)
