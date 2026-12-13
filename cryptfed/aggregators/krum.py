@@ -1,3 +1,4 @@
+"""Krum on plaintext updates, and the scoring helpers shared with Multi-Krum and SecureKrum."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any, Optional
 import numpy as np
@@ -31,19 +32,23 @@ def krum_scores(squared_distances: np.ndarray, f: int) -> np.ndarray:
 
 
 def pairwise_squared_distances(updates: List[np.ndarray]) -> np.ndarray:
+    """Matrix of ||x_i - x_j||^2, from the Gram matrix (clipped at 0 against rounding)."""
     x = np.stack([np.asarray(u, dtype=np.float64) for u in updates])
     sq = np.sum(x * x, axis=1)
     return np.maximum(sq[:, None] + sq[None, :] - 2.0 * x @ x.T, 0.0)
 
 class Krum(BaseAggregator):
     """
-    Implements the Krum aggregation algorithm, designed to be robust against 
-    Byzantine attacks. Krum selects the update that is closest to its neighbors.
+    Krum, robust to up to f Byzantine clients: the new global model is the
+    single update whose n - f - 2 nearest neighbours are closest (smallest
+    sum of squared distances). Weights are ignored.
     
     Reference: "Machine Learning with Adversaries: Byzantine Tolerant Gradient Descent"
     by Blanchard et al. (2017)
     
-    Note: This requires plaintext updates for distance computations.
+    This rule needs every update in the clear. SecureKrum decrypts only the
+    pairwise distances, and the compiler's argmin/select run Krum entirely on
+    ciphertexts (threshold CKKS).
     """
     def __init__(self, f: Optional[int] = None, benchmark_manager: Any = None):
         """
