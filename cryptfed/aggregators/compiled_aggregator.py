@@ -97,10 +97,13 @@ class CompiledAggregator(BaseAggregator):
         return program
 
     @staticmethod
-    def _can_refresh(fhe_manager) -> bool:
-        """Threshold CKKS: the key holders can refresh ciphertexts interactively."""
+    def _can_refresh(fhe_manager):
+        """Threshold CKKS: the key holders can refresh ciphertexts interactively.
+        Returns the number of key shares (it sets a refresh's cost), else False."""
         from ..fhe.threshold_ckks_manager import ThresholdCKKSManager
-        return isinstance(fhe_manager, ThresholdCKKSManager)
+        if not isinstance(fhe_manager, ThresholdCKKSManager):
+            return False
+        return max(2, int(getattr(fhe_manager, 'threshold', 3)))
 
     def _verified_integer_context(self, program, model_size, fhe_manager):
         """(depth, plaintext_bits, margin_bits): the smallest depth at which the

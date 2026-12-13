@@ -19,13 +19,16 @@ WEIGHTS = dict(ctct=0.21, relin=2.3, ptct=0.08, add=0.13, rot=2.7,
                refresh=5.0)
 #: fixed cost of one refresh round (a round trip with the key holders), ms
 REFRESH_ROUND_MS = 50.0
+#: key shares the refresh weight was measured with; a refresh's cost grows
+#: with the number of shares (one masked share each, see ThresholdChannel)
+REFRESH_BASE_SHARES = 3
 
 
 def op_cost(op, ring_dim, limbs):
     return WEIGHTS[op] * max(1, limbs) * (ring_dim / 16384) * (math.log2(ring_dim) / 14)
 
 
-def predict(G, roots, ring_dim, model_size, context_depth=None):
+def predict(G, roots, ring_dim, model_size, context_depth=None, refresh_shares=REFRESH_BASE_SHARES):
     """Predicted relative cost (about milliseconds) of evaluating `roots`.
 
     context_depth: the depth of the context the graph runs in (default: the
@@ -61,7 +64,7 @@ def predict(G, roots, ring_dim, model_size, context_depth=None):
             if args[0] in pending:
                 pending.add(n)
         elif op == 'refresh':
-            total += k * op_cost('refresh', ring_dim, D + 1)
+            total += k * op_cost('refresh', ring_dim, D + 1) * refresh_shares / REFRESH_BASE_SHARES
         elif op == 'pack':
             m = sum(1 for a in args if G.enc(a))
             total += m * (op_cost('ptct', ring_dim, limbs) + op_cost('add', ring_dim, limbs))

@@ -1,11 +1,12 @@
 """Compile an Aggregation into an optimised, executable graph (CKKS, BFV or BGV)."""
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
 from . import compare, passes
+from . import cost as cost_model
 from .cost import predict
 from .dsl import Aggregation, CompilationError
 from .integer import MAX_T_BITS, IntegerPlan, execute_integer, intervals, lower_integer, output_bounds
@@ -369,7 +370,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                         precision_bits: Optional[int] = None,
                         max_plaintext_bits: Optional[int] = None,
                         noise_budget_bits: Optional[float] = None,
-                        pipeline: Optional[str] = None, refresh: bool = False) -> CompiledAggregation:
+                        pipeline: Optional[str] = None, refresh: Union[bool, int] = False) -> CompiledAggregation:
     """Trace `rule` for `num_clients` clients and pick the cheapest optimised graph.
 
     scheme: 'ckks' (approximate arithmetic, polynomials, any depth) or 'bfv' /
@@ -389,6 +390,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     ring dimension for BFV/BGV. The default asks OpenFHE.
 
     refresh (CKKS): the key holders can refresh ciphertexts interactively
+    (an int: the number of key shares, which sets the cost of a refresh)
     (threshold CKKS). Candidates may then run in a context shallower than their
     depth, with refreshes placed by passes.place_refresh, and are costed
     against the ones that need no refresh.
@@ -422,6 +424,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                                 context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits,
                                 bounds, noise_budget_bits, pipeline)
     ring_for_depth = ring_for_depth or default_ring_for_depth()
+    refresh_shares = refresh if isinstance(refresh, int) and not isinstance(refresh, bool) and refresh > 1 \
+        else cost_model.REFRESH_BASE_SHARES
     if comparisons:
         # Each way of evaluating |x| gives its own graph; all are candidates.
         ranges = intervals(G, roots, rule.value_bound, model_size, passes.base_domains(G, roots))
@@ -481,7 +485,8 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
                 if not feasible and ring_dim is None:
                     raise ValueError    # (rings of very deep contexts are slow to look up)
                 N = ring_dim or ring_for_depth(max(C, 1))
-                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else C)
+                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else C,
+                               refresh_shares=refresh_shares)
             except ValueError:
                 N, cost, feasible = 0, float('inf'), False
             rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
