@@ -1,3 +1,4 @@
+"""FLAME backdoor defence on plaintext updates."""
 from .base_aggregator import BaseAggregator
 from typing import Any, List, Optional
 import numpy as np
