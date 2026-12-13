@@ -158,8 +158,9 @@ def parse_args(description, configs, default_rounds):
 
 
 def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None, **cryptfed_kwargs):
-    """Run one federated session and write <out_dir>/<name>.json (and the full
-    benchmark log as CSV). Returns (summary, final model)."""
+    """Run one federated session and write <out_dir>/<name>.json, plus the
+    benchmark log as <name>.csv, <name>_summary.csv and <name>_rounds.csv.
+    Returns (summary, final model)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     seed_everything()
@@ -169,18 +170,15 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
     model = orchestrator.run()
     wall = time.time() - start
     bm = orchestrator.server.benchmark_manager
-    bm.export_to_csv(out_dir / f'{name}.csv')
-    df = bm.get_benchmark_data()
-
-    def per_round(metric):
-        d = df[df['metric'] == metric]
-        return None if d.empty else d.groupby('round')['value'].mean().tolist()
+    bm.export_all(out_dir / f'{name}.csv')   # events, _summary and _rounds CSVs
+    means = bm.summarize().set_index('metric')['mean']
+    per_round = bm.per_round()
 
     def mean_of(metric):
-        d = df[df['metric'] == metric]['value']
-        return None if d.empty else float(d.mean())
+        return float(means[metric]) if metric in means else None
 
-    accuracy = per_round('Model Accuracy')
+    accuracy = (per_round.loc[per_round['round'] > 0, 'Model Accuracy'].dropna().tolist()
+                if 'Model Accuracy' in per_round else None)
     summary = {
         'name': name, 'rounds': rounds, 'num_clients': len(clients),
         'model_size': int(sum(w.size for w in model.get_weights())),
