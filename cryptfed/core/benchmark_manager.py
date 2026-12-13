@@ -159,12 +159,22 @@ class BenchmarkManager:
                     return True
         return False
 
-    def log_event(self, component_id: str, metric_name: str, value: float, unit: str = '', tags: Dict[str, str] = None):
+    def log_event(self, component_id: str, metric_name: str, value: float, unit: str = '',
+                  tags: Optional[Dict[str, str]] = None):
         """Record a timestamped metric event (if enabled by profile).
 
-        tags (optional) are merged into the event dict to allow grouping.
+        value must convert to float; anything else (None, a string) is
+        dropped with a warning so that a faulty metric never stops a training
+        run. tags are extra columns used to group events; a tag named like a
+        core column (round, metric, ...) is stored as 'tag_<name>' instead of
+        overwriting it.
         """
         if not self.should_log_metric(metric_name):
+            return
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            self.logger.warning(f"Dropping non-numeric value {value!r} for metric {metric_name}")
             return
 
         entry = {
@@ -172,11 +182,11 @@ class BenchmarkManager:
             'round': self.current_round,
             'component_id': component_id,
             'metric': metric_name,
-            'value': float(value),
+            'value': value,
             'unit': unit or ''
         }
-        if tags:
-            entry.update(tags)
+        for key, tag in (tags or {}).items():
+            entry[f'tag_{key}' if key in entry else key] = tag
 
         self.logs.append(entry)
 

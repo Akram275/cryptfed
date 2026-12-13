@@ -84,3 +84,15 @@ def test_summary_and_round_exports(tmp_path):
     assert set(pd.read_csv(s).metric) == {'Key Generation Time', 'Encryption Time', 'Model Accuracy'}
     assert list(pd.read_csv(r)['Encryption Time'].dropna()) == [4.0, 8.0]
     assert BenchmarkManager().export_summary_csv(tmp_path / 'none.csv') is None
+
+
+def test_log_event_drops_non_numeric_values_and_keeps_core_columns():
+    import numpy as np
+    bm = BenchmarkManager()
+    bm.log_event('c0', 'Model Loss', None)
+    bm.log_event('c0', 'Model Loss', 'n/a')
+    bm.log_event('c0', 'Model Loss', np.float32(0.25), tags={'round': 'x', 'scheme': 'bfv'})
+    df = bm.get_benchmark_data()
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert (row['round'], row['tag_round'], row['scheme'], row['value']) == (0, 'x', 'bfv', 0.25)
