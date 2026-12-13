@@ -28,6 +28,7 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
         self._init_ckks_params()
 
     def generate_crypto_context(self) -> Any:
+        """Build the context with multiparty support; keys come from ThresholdChannel."""
         self.cc = GenCryptoContext(self._ckks_params())
         self.slot_count = self.cc.GetRingDimension() // 2
         self.cc.Enable(PKESchemeFeature.PKE)
@@ -50,6 +51,7 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
         self.joint_public_key = joint_public_key
 
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
+        """Encrypt each chunk under the joint public key."""
         if not self.joint_public_key: raise RuntimeError("Joint public key not generated.")
         encrypted_chunks = []
         for chunk in data_chunks:
