@@ -452,6 +452,7 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
 
 
 class DividedResult:
+    """Result of divide_at_decryption: an encrypted numerator and scalar denominator."""
     __slots__ = ('numerator', 'denominator')
 
     def __init__(self, numerator, denominator):
