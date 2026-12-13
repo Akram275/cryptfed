@@ -23,6 +23,9 @@ except ImportError:
     ClientStateMachine = None
     ClientState = None
 
+ATTACK_TYPES = ('sign_flipping', 'random_noise', 'gradient_ascent', 'label_shuffling')
+
+
 class FederatedClient:
     """A client of the federation, optionally Byzantine.
 
@@ -83,6 +86,10 @@ class FederatedClient:
             raise ValueError(f"Unsupported chunking_strategy '{chunking_strategy}'; only 'flatten' is supported.")
         self.chunking_strategy = chunking_strategy
         self.encryption_service = None
+        if byzantine and attack_type not in ATTACK_TYPES:
+            # A misspelt attack used to leave the "Byzantine" client honest.
+            raise ValueError(f"Unknown attack_type {attack_type!r} for a byzantine client; "
+                             f"choose one of {ATTACK_TYPES}.")
         self.byzantine = byzantine
         self.attack_type = attack_type
         self.attack_args = attack_args or {}

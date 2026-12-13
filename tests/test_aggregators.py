@@ -219,3 +219,11 @@ def test_every_registered_aggregator_can_be_built():
     for name, cls in aggregator_registry.items():
         assert cls is not None, name
         cls()  # no registered aggregator is a stub that cannot be constructed
+
+
+def test_byzantine_client_rejects_an_unknown_attack():
+    from cryptfed.core.federated_client import FederatedClient
+    x, y = np.zeros((32, 8), dtype='float32'), np.zeros(32)
+    with pytest.raises(ValueError, match="attack_type"):
+        FederatedClient("c", make_model, x, y, 1, byzantine=True, attack_type="sign_flip")
+    FederatedClient("c", make_model, x, y, 1, attack_type="sign_flip")  # honest: ignored
