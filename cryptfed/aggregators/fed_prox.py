@@ -1,3 +1,4 @@
+"""FedProx: proximal local training, averaged by the server."""
 from .base_aggregator import BaseAggregator
 from .server_momentum import ServerMomentum
 from typing import List, Any
