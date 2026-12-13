@@ -221,6 +221,14 @@ def default_ring_for_depth():
 
 @dataclass
 class CompiledAggregation:
+    """An aggregation rule compiled for one scheme, client count and model size.
+
+    graph and roots hold the optimised circuit (one root, or a numerator and
+    a denominator divided after decryption). depth, ring_dim and counts
+    describe its cost, pipeline names the optimisation chosen among
+    candidates, and explain() prints a readable report. run_plain() runs the
+    circuit with numpy, run_encrypted() on ciphertexts.
+    """
     rule_name: str
     graph: Graph
     roots: Tuple[int, ...]
@@ -250,6 +258,7 @@ class CompiledAggregation:
 
     @property
     def needs_refresh(self) -> bool:
+        """True if the circuit is deeper than one context and refreshes ciphertexts."""
         return self.counts.get('refresh', 0) > 0
 
     @property
@@ -259,6 +268,7 @@ class CompiledAggregation:
 
     @property
     def uses_slot_sums(self) -> bool:
+        """True if the circuit sums slots (norms, dot products): it needs EvalSum keys."""
         return self.counts.get('sums', 0) > 0
 
     def output_divisors(self, input_scale: float = 1.0):
@@ -278,14 +288,17 @@ class CompiledAggregation:
 
     @property
     def has_divisor(self) -> bool:
+        """True if the result is a numerator divided by a decrypted denominator."""
         return len(self.roots) == 2
 
     @property
     def chunks(self) -> int:
+        """Number of ciphertexts per model vector."""
         slots = self.ring_dim if self.plan is not None else self.ring_dim // 2
         return max(1, math.ceil(self.model_size / slots))
 
     def leaf_names(self) -> List[str]:
+        """Names of the circuit's inputs (client updates, metrics, global model)."""
         return sorted({self.graph.attr(n)[0] for n in self.graph.topo(self.roots) if self.graph.op(n) == 'var'})
 
     def run_encrypted(self, cc: Any, slot_count: int, bindings: Dict[str, Any], refresh=None):
@@ -306,6 +319,7 @@ class CompiledAggregation:
         return np.asarray(out[0], dtype=np.float64), (float(out[1]) if self.has_divisor else None)
 
     def explain(self) -> str:
+        """Human-readable report: depth, ring, operation counts, chosen pipeline and notes."""
         c = self.counts
         lines = [
             f"Aggregation '{self.rule_name}' for {self.num_clients} clients, {self.model_size} parameters "
