@@ -47,6 +47,13 @@ def cheb_depth(degree: int) -> int:
 
 
 class Graph:
+    """Hash-consed DAG of FHE operations: identical nodes are created once.
+
+    A node is (op, args, attr), identified by its index. The graph tracks,
+    per node, its shape (vector or scalar), whether it is encrypted, its
+    multiplicative depth and declared value ranges, which the passes use to
+    rewrite it and the cost model to price it.
+    """
     def __init__(self):
         self.nodes = []      # id -> (op, args, attr)
         self.index = {}
