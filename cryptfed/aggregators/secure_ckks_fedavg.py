@@ -1,3 +1,4 @@
+"""Weighted FedAvg on CKKS ciphertexts."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import time
@@ -6,7 +7,11 @@ import numpy as np
 
 class SecureCkksFedAvg(BaseAggregator):
     """
-    Implements the canonical Federated Averaging for the CKKS scheme.
+    Weighted Federated Averaging on CKKS ciphertexts (McMahan et al., 2017).
+
+    The weights (sample counts) are public: they are normalised in the clear
+    and each ciphertext is multiplied by its plaintext share, so the result
+    costs one level. Called once per ciphertext chunk of the model.
     """
     @property
     def requires_plaintext_updates(self) -> bool:
@@ -23,6 +28,7 @@ class SecureCkksFedAvg(BaseAggregator):
 
         total_weight = sum(weights)
         if total_weight == 0:
+            # Every client has weight 0: keep the first update rather than divide by 0.
             return encrypted_updates[0]
 
         normalized_weights = [w / total_weight for w in weights]
