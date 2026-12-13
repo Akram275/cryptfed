@@ -42,7 +42,7 @@ and "sending" is a function call. What each party can learn is:
 | `threshold` | the first `threshold_parties` clients hold shares (dealer-free OpenFHE multiparty key generation) | any `decryption_threshold` of the key holders (default: all of them) | ciphertexts, public key and public key-shares only |
 
 - **The global model is not secret from the clients**: it is decrypted every round and sent to the participating clients for local training.
-- **Threshold decryption is t-of-n** among the key holders, with `decryption_threshold=t` (default n). Any t key holders decrypt and refresh together, and any t - 1 learn nothing about the key. With t < n the joint key is split into C(n, t-1) replicated shares (see below), which a key holder hands to the other holders of the same share over a private channel at setup, never through the server. Key generation needs every key holder.
+- **Threshold decryption is t-of-n** among the key holders, with `decryption_threshold=t` (default n). Any t key holders decrypt and refresh together, and any t - 1 learn nothing about the key. With t < n the key holders re-share the joint key among themselves at setup (see below), over private channels between key holders, never through the server. Key generation needs every key holder.
 - **In single-key mode any client can decrypt any other client's update** if it obtains the ciphertext: the protection is against the server.
 - **Aggregators that need plaintext updates** (Krum, median, FLAME, ...) can only be combined with `use_fhe=True` through `allow_individual_decryption=True`, which decrypts every update individually (the decryptors see each update).
 - **SecureKrum** keeps updates encrypted, but the decryptors learn all pairwise squared distances between updates, and the server learns which client was selected.
@@ -50,21 +50,34 @@ and "sending" is a function call. What each party can learn is:
 ### t-of-n threshold decryption
 
 OpenFHE's multiparty protocol is n-of-n: the joint secret key is the sum of
-one share per party. CrypTFed runs it over *replicated* shares, one for each
-set of t - 1 key holders, held by every key holder outside that set. Any t
-key holders then hold every share between them, while t - 1 key holders miss
-the share of their own set. With t = n this is exactly OpenFHE's protocol.
+one share per party. With `decryption_threshold=t < n`, CrypTFed makes any t
+key holders enough in one of two ways (`threshold_sharing`):
 
-| Threshold | Key shares | Shares per key holder |
-|-----------|-----------:|----------------------:|
-| 2-of-3 | 3 | 2 |
-| 3-of-5 | 10 | 6 |
-| 4-of-7 | 35 | 20 |
-| 5-of-9 | 126 | 70 |
+- **`'shamir'` (default)**, the construction of Mouchet, Bertrand and Hubaux
+  (J. Cryptology 2023). After the n-of-n key generation, every key holder
+  deals a Shamir t-of-n sharing of its additive share to the others and
+  erases it, so each key holder ends up with one Shamir share of the joint
+  key. Any t key holders scale their shares by their Lagrange coefficients,
+  which gives an additive sharing of the key among them, and run the n-of-n
+  decryption or refresh with t partial shares. OpenFHE's Python bindings do
+  not expose key polynomials, so `core/shamir.py` works on the keys' JSON
+  serialisation.
+- **`'replicated'`**: OpenFHE's protocol runs over C(n, t-1) additive shares,
+  one for each set of t - 1 key holders, held by every key holder outside
+  that set. It uses only OpenFHE's public API, but every decryption fuses all
+  C(n, t-1) shares (10 for 3-of-5, 35 for 4-of-7), so it suits small
+  committees only.
 
-Key generation, decryption and interactive refresh cost grows with the
-number of shares (the compiler costs refreshes accordingly), so this suits
-small committees of key holders. To simulate a dropout, set a key holder's
+| Threshold | Partial shares per decryption, Shamir | Replicated |
+|-----------|-----:|-----:|
+| 2-of-3 | 2 | 3 |
+| 3-of-5 | 3 | 10 |
+| 4-of-7 | 4 | 35 |
+| 6-of-12 | 6 | 462 (refused) |
+
+The relinearization and rotation keys come from the n-of-n key generation and
+stay valid under both sharings, and the compiler costs refreshes by the
+number of partial shares. To simulate a dropout, set a key holder's
 `online` attribute to `False` after key generation: decryptions and refreshes
 then use the others, and fail with `KeyHoldersUnavailable` when fewer than t
 remain.
