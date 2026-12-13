@@ -19,8 +19,7 @@ additive secret sharing):
   by members of a set of size t - 1, so they can decrypt and refresh;
 - any t - 1 key holders T miss the share of T, so they learn nothing.
 
-With t = n each share has exactly one holder, which is OpenFHE's n-of-n
-protocol. The number of shares is C(n, t - 1): 3 for 2-of-3, 10 for 3-of-5,
+With t = n each share has exactly one holder. The number of shares is C(n, t - 1): 3 for 2-of-3, 10 for 3-of-5,
 35 for 4-of-7, and key generation, decryption and refresh cost grows with it.
 
 With t = n both are OpenFHE's n-of-n protocol.
@@ -41,7 +40,7 @@ class KeyHoldersUnavailable(RuntimeError):
 
 
 def num_shares(n: int, t: int) -> int:
-    """Number of virtual key shares of a t-out-of-n threshold."""
+    """Number of virtual key shares of a t-out-of-n replicated sharing, C(n, t - 1)."""
     return comb(n, t - 1)
 
 
@@ -85,10 +84,12 @@ class ThresholdChannel:
     Simulates the broadcast channel of the dealer-free threshold protocol.
 
     Key holders only send public material through the channel (public-key
-    shares, evaluation-key shares, partial decryptions). The one exception is
-    the distribution of replicated shares when t < n: the key holder that
-    draws a share sends a copy to the other holders of that share, over a
-    private channel between them, never through the server.
+    shares, evaluation-key shares, partial decryptions). The exception is
+    resharing when t < n, which sends secret material over private channels
+    between key holders, never through the server: with Shamir sharing each
+    key holder sends every other one its share P_i(x_j); with replicated
+    sharing the key holder that draws a share sends a copy to the other
+    holders of that share.
     """
     def __init__(self, cc: Any):
         if cc is None:
@@ -104,6 +105,7 @@ class ThresholdChannel:
 
     @property
     def num_shares(self) -> int:
+        """Additive key shares behind the joint key (n with Shamir sharing)."""
         return len(self.shares)
 
     def collaborative_keygen(self, key_holders: List[Any], with_sum_keys: bool = False,
