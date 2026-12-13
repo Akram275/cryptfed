@@ -421,7 +421,9 @@ class BenchmarkManager:
                     # basic matplotlib boxplots grouped by round
                     grouped = [group['value'].values for _, group in mdf.groupby('round')]
                     labels = [str(r) for r in sorted(mdf['round'].unique())]
-                    ax.boxplot(grouped, labels=labels)
+                    # boxplot(labels=...) is deprecated since matplotlib 3.9.
+                    ax.boxplot(grouped)
+                    ax.set_xticklabels(labels)
 
             ax.set_xlabel('Round')
             ax.set_ylabel(f"{metric_name} ({mdf['unit'].iloc[0] if 'unit' in mdf.columns else ''})")
