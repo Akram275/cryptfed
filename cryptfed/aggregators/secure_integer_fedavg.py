@@ -42,6 +42,10 @@ class SecureIntegerFedAvg(BaseAggregator):
 
     def aggregate(self, encrypted_updates: List[Any], weights: List[float], cc: Any = None, vec_len: int = 0,
                   max_total_weight: int = None, **kwargs) -> Any:
+        """Return sum_i w_i * x_i with integer weights w_i (see integer_weights).
+
+        output_divisor is set to sum_i w_i, which the decryptors divide by.
+        """
         if not encrypted_updates: raise ValueError("Cannot aggregate empty list.")
         if cc is None: raise ValueError("CryptoContext 'cc' is required.")
         if vec_len == 0: raise ValueError("Vector length 'vec_len' is required for this aggregator.")
