@@ -135,3 +135,36 @@ def test_importing_the_manager_does_not_import_matplotlib():
     code = "import sys, cryptfed.core.benchmark_manager; print('matplotlib' in sys.modules)"
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == 'False'
+
+
+def _plots(bm):
+    return {
+        'time_series': lambda p: bm.plot_time_series('Encryption Time', save_path=p),
+        'round_box': lambda p: bm.plot_round_comparison('Encryption Time', save_path=p),
+        'round_line': lambda p: bm.plot_round_comparison('Model Accuracy', save_path=p),
+        'bar': lambda p: bm.plot_profile_summary(BenchmarkProfile.FHE_COMPUTATION, save_path=p),
+        'correlation': lambda p: bm.plot_correlation_matrix(save_path=p),
+    }
+
+
+def test_plots_save_into_new_folders_and_return_the_path(tmp_path):
+    import matplotlib
+    matplotlib.use('Agg')
+    bm = _two_round_log()
+    for name, plot in _plots(bm).items():
+        target = tmp_path / 'figs' / f'{name}.png'
+        assert plot(target) == target and target.stat().st_size > 0, name
+
+
+def test_plots_return_open_figures_and_leave_global_style_alone():
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    grid = plt.rcParams['axes.grid']
+    bm = _two_round_log()
+    for name, plot in _plots(bm).items():
+        fig = plot(None)
+        assert isinstance(fig, matplotlib.figure.Figure), name
+        plt.close(fig)
+    assert plt.rcParams['axes.grid'] == grid
+    assert BenchmarkManager().plot_time_series('Encryption Time') is None

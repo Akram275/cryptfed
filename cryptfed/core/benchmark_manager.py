@@ -320,161 +320,170 @@ class BenchmarkManager:
         return path
 
     # ---- plotting helpers -------------------------------------------------
+    # Each plot is drawn under PLOT_STYLE without changing the global
+    # matplotlib settings. With save_path the figure is written (missing
+    # folders are created), closed, and the path is returned. Without it the
+    # figure is returned open, for plt.show() or further editing. A plot with
+    # no data logs a warning and returns None.
+
+    #: matplotlib settings used by every plot.
+    PLOT_STYLE = {
+        'figure.figsize': (12, 6),
+        'axes.titlesize': 14,
+        'axes.labelsize': 12,
+        'axes.grid': True,
+        'grid.alpha': 0.25,
+        'lines.linewidth': 1.5
+    }
+
     def setup_plot_style(self):
-        plt = _pyplot()
-        plt.style.use('default')
-        plt.rcParams.update({
-            'figure.figsize': (12, 6),
-            'axes.titlesize': 14,
-            'axes.labelsize': 12,
-            'axes.grid': True,
-            'grid.alpha': 0.25,
-            'lines.linewidth': 1.5
-        })
+        """Return a context manager applying PLOT_STYLE (the global style is untouched)."""
+        return _pyplot().rc_context(self.PLOT_STYLE)
+
+    def _finish(self, fig, save_path: Optional[Union[str, Path]]):
+        """Save and close fig if save_path is given (returning the path), else return fig."""
+        if save_path is None:
+            return fig
+        path = self._prepare_path(save_path)
+        fig.savefig(str(path), bbox_inches='tight', dpi=150)
+        _pyplot().close(fig)
+        return path
 
     def plot_time_series(self, metric_names: Union[str, List[str]], components: Optional[List[str]] = None,
                          rolling_window: Optional[int] = None, save_path: Optional[Union[str, Path]] = None):
-        self.setup_plot_style()
-        plt = _pyplot()
-        df = self.get_benchmark_data()
-        if df.empty:
-            self.logger.warning("No data to plot (time series)")
-            return
-        if isinstance(metric_names, str):
-            metric_names = [metric_names]
+        with self.setup_plot_style():
+            plt = _pyplot()
+            df = self.get_benchmark_data()
+            if df.empty:
+                self.logger.warning("No data to plot (time series)")
+                return None
+            if isinstance(metric_names, str):
+                metric_names = [metric_names]
 
-        if components:
-            df = df[df['component_id'].isin(components)]
+            if components:
+                df = df[df['component_id'].isin(components)]
 
-        fig, ax = plt.subplots()
-        for metric in metric_names:
-            mdf = df[df['metric'] == metric].sort_values('timestamp')
-            if mdf.empty:
-                continue
-            # Ensure timestamps are datetimes for proper plotting
-            x = pd.to_datetime(mdf['timestamp'])
-            series = mdf['value']
-            if rolling_window and rolling_window > 1:
-                series = series.rolling(rolling_window, min_periods=1).mean()
-            y = series.values
-            # Plot with square markers and connecting lines for classical look
-            ax.plot(x, y, marker='s', linestyle='-', label=f"{metric} ({mdf['unit'].iloc[0]})", markersize=6)
+            fig, ax = plt.subplots()
+            for metric in metric_names:
+                mdf = df[df['metric'] == metric].sort_values('timestamp')
+                if mdf.empty:
+                    continue
+                # Ensure timestamps are datetimes for proper plotting
+                x = pd.to_datetime(mdf['timestamp'])
+                series = mdf['value']
+                if rolling_window and rolling_window > 1:
+                    series = series.rolling(rolling_window, min_periods=1).mean()
+                y = series.values
+                # Plot with square markers and connecting lines for classical look
+                ax.plot(x, y, marker='s', linestyle='-', label=f"{metric} ({mdf['unit'].iloc[0]})", markersize=6)
 
-        ax.set_xlabel('Time')
-        ax.set_ylabel('Value')
-        ax.set_title('Metric Time Series')
-        # Only show legend if there are labeled artists (prevents matplotlib warning)
-        handles, labels = ax.get_legend_handles_labels()
-        if handles:
-            ax.legend()
-        fig.autofmt_xdate()
-        if save_path:
-            fig.savefig(str(save_path))
-        plt.close(fig)
+            ax.set_xlabel('Time')
+            ax.set_ylabel('Value')
+            ax.set_title('Metric Time Series')
+            # Only show legend if there are labeled artists (prevents matplotlib warning)
+            handles, labels = ax.get_legend_handles_labels()
+            if handles:
+                ax.legend()
+            fig.autofmt_xdate()
+            return self._finish(fig, save_path)
 
     def plot_round_comparison(self, metric_name: str, group_by: str = 'component_id', plot_type: str = 'box',
                               save_path: Optional[Union[str, Path]] = None):
-        self.setup_plot_style()
-        plt = _pyplot()
-        df = self.get_benchmark_data()
-        if df.empty:
-            self.logger.warning("No data to plot (round comparison)")
-            return
-        mdf = df[df['metric'] == metric_name]
-        if mdf.empty:
-            self.logger.warning(f"No data for metric: {metric_name}")
-            return
+        with self.setup_plot_style():
+            plt = _pyplot()
+            df = self.get_benchmark_data()
+            if df.empty:
+                self.logger.warning("No data to plot (round comparison)")
+                return None
+            mdf = df[df['metric'] == metric_name]
+            if mdf.empty:
+                self.logger.warning(f"No data for metric: {metric_name}")
+                return None
 
-        fig, ax = plt.subplots()
-        # If requested or data contains one sample per round, show a mean-per-round line with markers
-        counts = mdf.groupby('round').size()
-        use_line = (plot_type == 'line') or (counts.max() <= 1)
+            fig, ax = plt.subplots()
+            # If requested or data contains one sample per round, show a mean-per-round line with markers
+            counts = mdf.groupby('round').size()
+            use_line = (plot_type == 'line') or (counts.max() <= 1)
 
-        if use_line:
-            means = mdf.groupby('round')['value'].mean()
-            rounds = list(means.index)
-            ax.plot(rounds, means.values, marker='s', linestyle='-', markersize=6)
-            ax.set_xticks(rounds)
-        else:
-            sns = _seaborn()
-            if sns is not None:
-                if plot_type == 'violin':
-                    sns.violinplot(data=mdf, x='round', y='value', hue=group_by, ax=ax)
-                else:
-                    sns.boxplot(data=mdf, x='round', y='value', hue=group_by, ax=ax)
+            if use_line:
+                means = mdf.groupby('round')['value'].mean()
+                rounds = list(means.index)
+                ax.plot(rounds, means.values, marker='s', linestyle='-', markersize=6)
+                ax.set_xticks(rounds)
             else:
-                # basic matplotlib boxplots grouped by round
-                grouped = [group['value'].values for _, group in mdf.groupby('round')]
-                labels = [str(r) for r in sorted(mdf['round'].unique())]
-                ax.boxplot(grouped, labels=labels)
+                sns = _seaborn()
+                if sns is not None:
+                    if plot_type == 'violin':
+                        sns.violinplot(data=mdf, x='round', y='value', hue=group_by, ax=ax)
+                    else:
+                        sns.boxplot(data=mdf, x='round', y='value', hue=group_by, ax=ax)
+                else:
+                    # basic matplotlib boxplots grouped by round
+                    grouped = [group['value'].values for _, group in mdf.groupby('round')]
+                    labels = [str(r) for r in sorted(mdf['round'].unique())]
+                    ax.boxplot(grouped, labels=labels)
 
-        ax.set_xlabel('Round')
-        ax.set_ylabel(f"{metric_name} ({mdf['unit'].iloc[0] if 'unit' in mdf.columns else ''})")
-        ax.set_title(f"{metric_name} Distribution by Round")
-        if save_path:
-            fig.savefig(str(save_path))
-        plt.close(fig)
+            ax.set_xlabel('Round')
+            ax.set_ylabel(f"{metric_name} ({mdf['unit'].iloc[0] if 'unit' in mdf.columns else ''})")
+            ax.set_title(f"{metric_name} Distribution by Round")
+            return self._finish(fig, save_path)
 
     def plot_profile_summary(self, profile: BenchmarkProfile, plot_type: str = 'bar',
                              save_path: Optional[Union[str, Path]] = None):
-        self.setup_plot_style()
-        plt = _pyplot()
-        df = self.get_benchmark_data(profile)
-        if df.empty:
-            self.logger.warning(f"No data for profile: {profile.name}")
-            return
+        with self.setup_plot_style():
+            plt = _pyplot()
+            df = self.get_benchmark_data(profile)
+            if df.empty:
+                self.logger.warning(f"No data for profile: {profile.name}")
+                return None
 
-        summary = df.groupby('metric').agg(mean_value=('value', 'mean'), std_value=('value', 'std')).reset_index()
-        fig, ax = plt.subplots()
-        if plot_type == 'radar' and len(summary) > 2:
-            # simple radar plot implementation
-            labels = summary['metric'].tolist()
-            values = summary['mean_value'].values
-            angles = np.linspace(0, 2 * np.pi, len(values), endpoint=False)
-            values = np.concatenate((values, [values[0]]))
-            angles = np.concatenate((angles, [angles[0]]))
-            ax = plt.subplot(111, projection='polar')
-            ax.plot(angles, values)
-            ax.fill(angles, values, alpha=0.25)
-            ax.set_xticks(angles[:-1])
-            ax.set_xticklabels(labels)
-        else:
-            ax.bar(summary['metric'], summary['mean_value'], yerr=summary['std_value'])
-            plt.xticks(rotation=45, ha='right')
+            summary = df.groupby('metric').agg(mean_value=('value', 'mean'), std_value=('value', 'std')).reset_index()
+            fig, ax = plt.subplots()
+            if plot_type == 'radar' and len(summary) > 2:
+                # simple radar plot implementation
+                labels = summary['metric'].tolist()
+                values = summary['mean_value'].values
+                angles = np.linspace(0, 2 * np.pi, len(values), endpoint=False)
+                values = np.concatenate((values, [values[0]]))
+                angles = np.concatenate((angles, [angles[0]]))
+                ax = plt.subplot(111, projection='polar')
+                ax.plot(angles, values)
+                ax.fill(angles, values, alpha=0.25)
+                ax.set_xticks(angles[:-1])
+                ax.set_xticklabels(labels)
+            else:
+                ax.bar(summary['metric'], summary['mean_value'], yerr=summary['std_value'])
+                plt.xticks(rotation=45, ha='right')
 
-        if save_path:
-            fig.savefig(str(save_path))
-        plt.close(fig)
+            return self._finish(fig, save_path)
 
     def plot_correlation_matrix(self, profile: Optional[BenchmarkProfile] = None, save_path: Optional[Union[str, Path]] = None):
-        self.setup_plot_style()
-        plt = _pyplot()
-        df = self.get_benchmark_data(profile)
-        if df.empty:
-            self.logger.warning('No data for correlation plot')
-            return
-        # Use round as the aggregation index to ensure metrics collected per round align
-        # This increases the chance of having comparable values across metrics for correlation
-        if 'round' in df.columns:
-            pivot = df.pivot_table(index='round', columns='metric', values='value', aggfunc='mean')
-        else:
-            pivot = df.pivot_table(index='timestamp', columns='metric', values='value', aggfunc='mean')
-        corr = pivot.corr()
-        fig, ax = plt.subplots(figsize=(10, 8))
-        sns = _seaborn()
-        if sns is not None:
-            sns.heatmap(corr, annot=True, cmap='coolwarm', center=0, ax=ax)
-        else:
-            im = ax.imshow(corr.values, cmap='coolwarm', aspect='auto')
-            fig.colorbar(im, ax=ax)
-            ax.set_xticks(range(len(corr.columns)))
-            ax.set_xticklabels(corr.columns, rotation=45, ha='right')
-            ax.set_yticks(range(len(corr.index)))
-            ax.set_yticklabels(corr.index)
-            for i in range(len(corr)):
-                for j in range(len(corr)):
-                    ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha='center', va='center', color='k')
+        with self.setup_plot_style():
+            plt = _pyplot()
+            df = self.get_benchmark_data(profile)
+            if df.empty:
+                self.logger.warning('No data for correlation plot')
+                return None
+            # Use round as the aggregation index to ensure metrics collected per round align
+            # This increases the chance of having comparable values across metrics for correlation
+            if 'round' in df.columns:
+                pivot = df.pivot_table(index='round', columns='metric', values='value', aggfunc='mean')
+            else:
+                pivot = df.pivot_table(index='timestamp', columns='metric', values='value', aggfunc='mean')
+            corr = pivot.corr()
+            fig, ax = plt.subplots(figsize=(10, 8))
+            sns = _seaborn()
+            if sns is not None:
+                sns.heatmap(corr, annot=True, cmap='coolwarm', center=0, ax=ax)
+            else:
+                im = ax.imshow(corr.values, cmap='coolwarm', aspect='auto')
+                fig.colorbar(im, ax=ax)
+                ax.set_xticks(range(len(corr.columns)))
+                ax.set_xticklabels(corr.columns, rotation=45, ha='right')
+                ax.set_yticks(range(len(corr.index)))
+                ax.set_yticklabels(corr.index)
+                for i in range(len(corr)):
+                    for j in range(len(corr)):
+                        ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha='center', va='center', color='k')
 
-        if save_path:
-            fig.savefig(str(save_path))
-        plt.close(fig)
+            return self._finish(fig, save_path)
