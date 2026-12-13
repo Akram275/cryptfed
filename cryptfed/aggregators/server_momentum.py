@@ -25,6 +25,7 @@ class ServerMomentum:
         self.velocity: Optional[np.ndarray] = None
 
     def step(self, aggregated: np.ndarray, previous: np.ndarray) -> np.ndarray:
+        """Return the new global model previous + v after updating the velocity v."""
         delta = np.asarray(aggregated, dtype=np.float64) - np.asarray(previous, dtype=np.float64)
         self.velocity = delta if self.velocity is None else self.beta * self.velocity + delta
         return previous + self.velocity
