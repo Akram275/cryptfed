@@ -1,3 +1,4 @@
+"""Multi-Krum on plaintext updates."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any, Optional
 from .krum import resolve_krum_f, krum_scores, pairwise_squared_distances
@@ -13,7 +14,8 @@ class MultiKrum(BaseAggregator):
     Reference: "Machine Learning with Adversaries: Byzantine Tolerant Gradient Descent"
     by Blanchard et al. (2017)
     
-    Note: This requires plaintext updates for distance computations.
+    This rule needs every update in the clear. The compiler's smallest/select
+    write it on ciphertexts (threshold CKKS).
     """
     def __init__(self, f: Optional[int] = None, m: Optional[int] = None, benchmark_manager: Any = None):
         """
@@ -40,7 +42,8 @@ class MultiKrum(BaseAggregator):
         
         n = len(updates)
         f = resolve_krum_f(self.f, n)
-        m = n - f if self.m is None else min(self.m, n - f)  # m cannot exceed the honest updates
+        # At most n - f updates can be honest, so never average more than that.
+        m = n - f if self.m is None else min(self.m, n - f)
         if m <= 0:
             raise ValueError(f"Multi-Krum requires m > 0, but got m={m}")
 
