@@ -93,6 +93,8 @@ class FoolsGold(BaseAggregator):
 
     def aggregate(self, updates: List[np.ndarray], weights: List[float], client_ids: List[str] = None,
                   global_model: np.ndarray = None, **kwargs) -> np.ndarray:
+        """Update each client's history, compute the alphas and return the new
+        global model; needs client_ids and global_model."""
         if not updates:
             raise ValueError("Cannot aggregate an empty list of updates.")
         if client_ids is None or global_model is None:
