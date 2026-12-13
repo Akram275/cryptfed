@@ -6,13 +6,21 @@ from typing import Callable, Dict, List, Optional, Set, Union
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 
-try:
-    import seaborn as sns
-    HAS_SEABORN = True
-except Exception:
-    HAS_SEABORN = False
+
+def _pyplot():
+    """Import matplotlib only when a plot is drawn (it is slow to import)."""
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def _seaborn():
+    """Return seaborn if it is installed, else None (plots fall back to matplotlib)."""
+    try:
+        import seaborn as sns
+    except ImportError:
+        return None
+    return sns
 
 
 class BenchmarkProfile(Enum):
@@ -313,6 +321,7 @@ class BenchmarkManager:
 
     # ---- plotting helpers -------------------------------------------------
     def setup_plot_style(self):
+        plt = _pyplot()
         plt.style.use('default')
         plt.rcParams.update({
             'figure.figsize': (12, 6),
@@ -326,6 +335,7 @@ class BenchmarkManager:
     def plot_time_series(self, metric_names: Union[str, List[str]], components: Optional[List[str]] = None,
                          rolling_window: Optional[int] = None, save_path: Optional[Union[str, Path]] = None):
         self.setup_plot_style()
+        plt = _pyplot()
         df = self.get_benchmark_data()
         if df.empty:
             self.logger.warning("No data to plot (time series)")
@@ -365,6 +375,7 @@ class BenchmarkManager:
     def plot_round_comparison(self, metric_name: str, group_by: str = 'component_id', plot_type: str = 'box',
                               save_path: Optional[Union[str, Path]] = None):
         self.setup_plot_style()
+        plt = _pyplot()
         df = self.get_benchmark_data()
         if df.empty:
             self.logger.warning("No data to plot (round comparison)")
@@ -385,7 +396,8 @@ class BenchmarkManager:
             ax.plot(rounds, means.values, marker='s', linestyle='-', markersize=6)
             ax.set_xticks(rounds)
         else:
-            if HAS_SEABORN:
+            sns = _seaborn()
+            if sns is not None:
                 if plot_type == 'violin':
                     sns.violinplot(data=mdf, x='round', y='value', hue=group_by, ax=ax)
                 else:
@@ -406,6 +418,7 @@ class BenchmarkManager:
     def plot_profile_summary(self, profile: BenchmarkProfile, plot_type: str = 'bar',
                              save_path: Optional[Union[str, Path]] = None):
         self.setup_plot_style()
+        plt = _pyplot()
         df = self.get_benchmark_data(profile)
         if df.empty:
             self.logger.warning(f"No data for profile: {profile.name}")
@@ -435,6 +448,7 @@ class BenchmarkManager:
 
     def plot_correlation_matrix(self, profile: Optional[BenchmarkProfile] = None, save_path: Optional[Union[str, Path]] = None):
         self.setup_plot_style()
+        plt = _pyplot()
         df = self.get_benchmark_data(profile)
         if df.empty:
             self.logger.warning('No data for correlation plot')
@@ -447,7 +461,8 @@ class BenchmarkManager:
             pivot = df.pivot_table(index='timestamp', columns='metric', values='value', aggfunc='mean')
         corr = pivot.corr()
         fig, ax = plt.subplots(figsize=(10, 8))
-        if HAS_SEABORN:
+        sns = _seaborn()
+        if sns is not None:
             sns.heatmap(corr, annot=True, cmap='coolwarm', center=0, ax=ax)
         else:
             im = ax.imshow(corr.values, cmap='coolwarm', aspect='auto')

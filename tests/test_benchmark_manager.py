@@ -127,3 +127,11 @@ def test_clear_keeps_registered_metrics():
     assert bm.get_benchmark_data().empty and bm.current_round == 0
     bm.evaluate_custom_metrics('round_end')
     assert list(bm.get_benchmark_data().metric) == ['One']
+
+
+def test_importing_the_manager_does_not_import_matplotlib():
+    import subprocess
+    import sys
+    code = "import sys, cryptfed.core.benchmark_manager; print('matplotlib' in sys.modules)"
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == 'False'
