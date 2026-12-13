@@ -1,3 +1,4 @@
+"""Coordinate-wise trimmed mean of plaintext updates."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import numpy as np
@@ -6,7 +7,12 @@ import logging
 
 class FedTrimmedMean(BaseAggregator):
     """
-    Implements Federated Trimmed Mean, a robust aggregation strategy.
+    Coordinate-wise trimmed mean (Yin et al., 2018): for every coordinate,
+    drop the beta largest and beta smallest values and average the rest.
+    Weights are ignored.
+
+    This rule needs every update in the clear. For an encrypted version, write
+    the rule with cryptfed.compiler.trimmed_mean (CKKS, threshold mode).
     """
     def __init__(self, beta: int = 1, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
