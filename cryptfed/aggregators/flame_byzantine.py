@@ -72,6 +72,7 @@ class FlameByzantine(BaseAggregator):
 
     def aggregate(self, updates: List[np.ndarray], weights: List[float], global_model: np.ndarray = None,
                   **kwargs) -> np.ndarray:
+        """Filter, clip, average and noise the updates (steps 1-4 above); needs global_model."""
         if not updates:
             raise ValueError("Cannot aggregate an empty list of updates.")
         if global_model is None:
