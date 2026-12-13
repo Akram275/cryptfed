@@ -1,3 +1,4 @@
+"""Weighted FedAvg on BFV/BGV ciphertexts, divided after decryption."""
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import time
@@ -26,6 +27,7 @@ class SecureIntegerFedAvg(BaseAggregator):
 
     @classmethod
     def integer_weights(cls, weights: List[float], max_total: int) -> List[int]:
+        """Round the weights to integers of sum at most max_total, each at least 1."""
         total = float(sum(weights))
         if total <= 0:
             raise ValueError("Total weight must be positive.")
