@@ -2,6 +2,7 @@
 (BFV/BGV, single-key and threshold)."""
 import logging
 import math
+import time
 from typing import Any, List, Optional
 
 import numpy as np
@@ -64,10 +65,12 @@ class IntegerEncodingMixin:
 
     @property
     def scale_bits(self) -> int:
+        """Fixed-point precision: values are quantized to multiples of 2^-scale_bits."""
         return int(round(math.log2(self.quantization_scale)))
 
     @property
     def plaintext_bits(self) -> int:
+        """Bit length of the plaintext modulus p."""
         return self.plaintext_modulus.bit_length()
 
     def _integer_params(self, mult_depth: Optional[int] = None, plaintext_modulus: Optional[int] = None):
@@ -173,6 +176,7 @@ class IntegerEncodingMixin:
         return self._public_context["pk"]
 
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
+        """Quantize each chunk to integers mod p and encrypt it under the public key."""
         key = self._encryption_key()
         return [self.cc.Encrypt(key, self.cc.MakePackedPlaintext(self._quantize(chunk)))
                 for chunk in data_chunks]
@@ -195,7 +199,7 @@ class SingleKeyIntegerManager(IntegerEncodingMixin):
     """Key generation for single-key BFV/BGV."""
 
     def generate_crypto_context_and_keys(self) -> None:
-        import time
+        """Build the context and the key pair (plus EvalSum keys if a rule needs them)."""
         start = time.time()
         self._make_context()
         keys = self.cc.KeyGen()
@@ -215,6 +219,7 @@ class ThresholdIntegerManager(IntegerEncodingMixin):
     IS_THRESHOLD = True
 
     def generate_crypto_context(self) -> Any:
+        """Build the context; the joint keys come from ThresholdChannel."""
         return self._make_context()
 
     def generate_crypto_context_and_keys(self):
@@ -264,6 +269,7 @@ class ThresholdIntegerManager(IntegerEncodingMixin):
         return parties[-1].publicKey, decrypt
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:
+        """Fuse the key holders' partial decryptions and decode the fixed-point values."""
         return self._decode(self.cc.MultipartyDecryptFusion(decryption_shares))
 
     def decrypt(self, ciphertext_chunks: List[Any], **kwargs):
