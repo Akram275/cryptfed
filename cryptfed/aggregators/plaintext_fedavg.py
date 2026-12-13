@@ -23,7 +23,6 @@ class PlaintextFedAvg(BaseAggregator):
         if len(updates) != len(weights):
             raise ValueError("Number of updates must match the number of weights.")
 
-        #print(f"Starting plaintext weighted aggregation of {len(updates)} updates...")
         start_time = time.time()
 
         total_weight = sum(weights)
@@ -44,5 +43,4 @@ class PlaintextFedAvg(BaseAggregator):
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Plaintext Aggregation Time', duration, 'seconds')
 
-        #print(f"Plaintext aggregation finished in {duration:.6f}s.")
         return averaged_model

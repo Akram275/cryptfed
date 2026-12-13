@@ -277,7 +277,6 @@ class FederatedServer:
         else:
             num_chunks = len(updates[0])
             aggregated_chunks = []
-            #print(f"Server starting aggregation across {num_chunks} chunks...")
             for i in range(num_chunks):
                 chunks_for_this_index = [client_update[i] for client_update in updates]
                 agg_kwargs = {}

@@ -331,7 +331,6 @@ class FederatedClient:
             return cc.MultipartyDecryptLead([raw_ciphertext], sk)[0]
         return cc.MultipartyDecryptMain([raw_ciphertext], sk)[0]
 
-    # --- UPDATED METHOD FOR SINGLE-KEY DECRYPTION ---
     def decrypt_model_chunks(self, encrypted_chunks: List[Any]) -> List[np.ndarray]:
         """
         Decrypts the global model chunks using the single-key manager.
@@ -379,7 +378,6 @@ class FederatedClient:
         if self.deterministic_seed is not None:
             self.set_deterministic_training(self.deterministic_seed)
 
-        #print(f"--- Client {self.client_id} starting training round ---")
         self.model.set_weights(global_model_weights)
 
         # State: RECEIVING_MODEL -> TRAINING (skip DECRYPTING for plaintext)
