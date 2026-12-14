@@ -179,7 +179,14 @@ void run(const std::string& op, std::istringstream& in) {
 		in >> d >> a >> lo >> hi >> k;
 		std::vector<double> coeffs(k);
 		for (auto& c : coeffs) in >> c;
-		cts[d] = ctx->EvalChebyshevSeries(get(a), coeffs, lo, hi);
+		Ct x = get(a);
+		if (lo != -1.0 || hi != 1.0) {
+			// Map [lo, hi] onto [-1, 1] here: FIDESlib 2.1.3 evaluates series on an
+			// interval not centred on 0 wrongly. One scalar product, the level
+			// OpenFHE also spends on the map.
+			x = ctx->EvalAdd(ctx->EvalMult(x, 2.0 / (hi - lo)), -(hi + lo) / (hi - lo));
+		}
+		cts[d] = ctx->EvalChebyshevSeries(x, coeffs, -1.0, 1.0);
 	} else if (op == "free") {
 		in >> a;
 		cts.erase(a);
