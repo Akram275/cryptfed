@@ -30,6 +30,7 @@ chained products (weighted averages, metric-weighted averages, one distance);
 the compiler sizes the plaintext modulus from value_bound and says when a rule
 needs CKKS.
 """
+
 import functools
 import inspect
 import math
@@ -45,19 +46,25 @@ class CompilationError(ValueError):
     """The aggregation rule cannot be evaluated homomorphically as written."""
 
 
-_COMPARE_MSG = ("Encrypted values cannot be used in `if`, `while`, `<` or `==`: the server never sees them. "
-                "Use minimum(a, b), maximum(a, b), clip(x, lo, hi), absolute(x) or sign(x) from "
-                "cryptfed.compiler (polynomial approximations), or a smooth function such as "
-                "approx(lambda t: 1 / (1 + np.exp(-k * t)), x, domain=(lo, hi)) for a soft threshold.")
-_DIVIDE_MSG = ("FHE cannot divide by an encrypted value. Use divide_at_decryption(numerator, denominator) "
-               "to divide the final model after decryption, or approx(lambda t: 1 / t, x, domain=(lo, hi)) "
-               "with lo > 0 for an approximate inverse.")
+_COMPARE_MSG = (
+    "Encrypted values cannot be used in `if`, `while`, `<` or `==`: the server never sees them. "
+    "Use minimum(a, b), maximum(a, b), clip(x, lo, hi), absolute(x) or sign(x) from "
+    "cryptfed.compiler (polynomial approximations), or a smooth function such as "
+    "approx(lambda t: 1 / (1 + np.exp(-k * t)), x, domain=(lo, hi)) for a soft threshold."
+)
+_DIVIDE_MSG = (
+    "FHE cannot divide by an encrypted value. Use divide_at_decryption(numerator, denominator) "
+    "to divide the final model after decryption, or approx(lambda t: 1 / t, x, domain=(lo, hi)) "
+    "with lo > 0 for an approximate inverse."
+)
 
 
 def _finite(v: float, what: str) -> float:
     if not math.isfinite(v):
-        raise CompilationError(f"A {what} of the rule is {v}: check the plaintext part of the rule for a "
-                               f"division by zero or an overflow.")
+        raise CompilationError(
+            f"A {what} of the rule is {v}: check the plaintext part of the rule for a "
+            f"division by zero or an overflow."
+        )
     return v
 
 
@@ -74,6 +81,7 @@ class _Tracer:
 
 class Encrypted:
     """A symbolic encrypted value: a model-sized vector or a scalar."""
+
     __slots__ = ('_t', 'node')
 
     def __init__(self, tracer: _Tracer, node: int):
@@ -159,12 +167,16 @@ class Encrypted:
                 raise CompilationError(_COMPARE_MSG)
         name = getattr(ufunc, '__name__', str(ufunc))
         if method == 'reduce' and ufunc is np.add:
-            raise CompilationError("np.sum cannot sum the entries of an encrypted vector: use sum_slots(x), "
-                                   "mean(x), dot(a, b) or norm_sq(x). To add encrypted values together, "
-                                   "use Python's sum([...]).")
-        raise CompilationError(f"numpy's {name} cannot be applied to an encrypted value. Use "
-                               f"approx(np.{name}, x, domain=(lo, hi)) for a polynomial approximation, "
-                               f"or sum_slots / mean / dot / norm_sq for sums over the entries.")
+            raise CompilationError(
+                "np.sum cannot sum the entries of an encrypted vector: use sum_slots(x), "
+                "mean(x), dot(a, b) or norm_sq(x). To add encrypted values together, "
+                "use Python's sum([...])."
+            )
+        raise CompilationError(
+            f"numpy's {name} cannot be applied to an encrypted value. Use "
+            f"approx(np.{name}, x, domain=(lo, hi)) for a polynomial approximation, "
+            f"or sum_slots / mean / dot / norm_sq for sums over the entries."
+        )
 
     def __truediv__(self, o):
         if isinstance(o, Encrypted):
@@ -203,16 +215,18 @@ class Encrypted:
         return absolute(self)
 
     def __float__(self):
-        raise CompilationError("An encrypted value cannot be converted to a Python number: the server "
-                               "cannot decrypt it.")
+        raise CompilationError(
+            "An encrypted value cannot be converted to a Python number: the server " "cannot decrypt it."
+        )
 
     __int__ = __index__ = __float__
 
 
 def _need(x, what):
     if not isinstance(x, Encrypted):
-        raise CompilationError(f"{what} expects an encrypted value, got {type(x).__name__}; "
-                               f"compute plaintext values with numpy.")
+        raise CompilationError(
+            f"{what} expects an encrypted value, got {type(x).__name__}; " f"compute plaintext values with numpy."
+        )
     return x
 
 
@@ -224,9 +238,11 @@ def sum_slots(x: Encrypted) -> Encrypted:
     if G.shape(x.node) != 'vec':
         raise CompilationError("sum_slots expects a vector; the value is already a scalar.")
     if not G.zero_padded(x.node):
-        raise CompilationError("sum_slots of a vector that had a scalar added to it (or a polynomial "
-                               "applied to it) would also sum the zero padding of the last ciphertext. "
-                               "Sum first and add the scalar times r.model_size afterwards.")
+        raise CompilationError(
+            "sum_slots of a vector that had a scalar added to it (or a polynomial "
+            "applied to it) would also sum the zero padding of the last ciphertext. "
+            "Sum first and add the scalar times r.model_size afterwards."
+        )
     return x._wrap(G.sumslots(x.node))
 
 
@@ -364,8 +380,11 @@ def _tree(kind, ops, span, p):
             a, b = ops[i], ops[i + 1]
             if not isinstance(a, Encrypted):
                 a, b = b, a
-            nxt.append(_extreme2(kind, a, b, span, p) if isinstance(a, Encrypted)
-                       else float(max(a, b) if kind > 0 else min(a, b)))
+            nxt.append(
+                _extreme2(kind, a, b, span, p)
+                if isinstance(a, Encrypted)
+                else float(max(a, b) if kind > 0 else min(a, b))
+            )
         if len(ops) % 2:
             nxt.append(ops[-1])
         ops = nxt
@@ -409,8 +428,7 @@ def polynomial_range(coeffs, lo: float, hi: float):
     P = np.polynomial.Polynomial(coeffs)
     points = [lo, hi]
     if P.degree() >= 2:
-        points += [r.real for r in P.deriv().roots() if abs(r.imag) <= 1e-9 * (1 + abs(r.real))
-                   and lo < r.real < hi]
+        points += [r.real for r in P.deriv().roots() if abs(r.imag) <= 1e-9 * (1 + abs(r.real)) and lo < r.real < hi]
     values = P(np.array(points + list(np.linspace(lo, hi, 257))))
     rlo, rhi = float(np.min(values)), float(np.max(values))
     margin = 1e-9 * max(1.0, abs(rlo), abs(rhi))
@@ -442,8 +460,10 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
         values = fn(grid)
     if not np.all(np.isfinite(values)):
         bad = float(grid[~np.isfinite(values)][0])
-        raise CompilationError(f"approx: the function is not finite at {bad:g}, inside domain=({lo:g}, {hi:g}). "
-                               f"Choose a domain where it is defined (e.g. lo > 0 for log or 1/t).")
+        raise CompilationError(
+            f"approx: the function is not finite at {bad:g}, inside domain=({lo:g}, {hi:g}). "
+            f"Choose a domain where it is defined (e.g. lo > 0 for log or 1/t)."
+        )
     cheb = np.polynomial.chebyshev.Chebyshev.interpolate(fn, degree, domain=[lo, hi])
     err = float(np.max(np.abs(cheb(grid) - fn(grid))))
     name = getattr(fn, '__name__', 'fn')
@@ -453,6 +473,7 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
 
 class DividedResult:
     """Result of divide_at_decryption: an encrypted numerator and scalar denominator."""
+
     __slots__ = ('numerator', 'denominator')
 
     def __init__(self, numerator, denominator):
@@ -488,8 +509,10 @@ class ClientView:
         """A metric the client sent with its update: an Encrypted scalar if it was
         declared 'encrypted', else a Python float."""
         if name not in self._kinds:
-            raise CompilationError(f"Metric '{name}' was not declared. Declare it with "
-                                   f"@aggregation(metrics={{'{name}': 'encrypted' or 'plain'}}).")
+            raise CompilationError(
+                f"Metric '{name}' was not declared. Declare it with "
+                f"@aggregation(metrics={{'{name}': 'encrypted' or 'plain'}})."
+            )
         if self._kinds[name] == 'encrypted':
             return Encrypted(self._t, self._t.G.var(f'client{self.index}.metric.{name}', 'scal'))
         # Before a session the values are unknown: distinct, non-round placeholders
@@ -521,9 +544,15 @@ class AggregationRound:
 class Aggregation:
     """A custom aggregation rule; pass it to CrypTFed(custom_aggregation=...)."""
 
-    def __init__(self, fn: Callable, metrics: Optional[Dict[str, str]] = None, name: Optional[str] = None,
-                 params: Optional[dict] = None, value_bound: float = 8.0,
-                 precision_bits: Optional[int] = None):
+    def __init__(
+        self,
+        fn: Callable,
+        metrics: Optional[Dict[str, str]] = None,
+        name: Optional[str] = None,
+        params: Optional[dict] = None,
+        value_bound: float = 8.0,
+        precision_bits: Optional[int] = None,
+    ):
         self.fn = fn
         if not value_bound > 0:
             raise ValueError("value_bound must be positive.")
@@ -548,8 +577,9 @@ class Aggregation:
         for k in params:
             if k not in sig.parameters:
                 raise TypeError(f"{self.name}() has no parameter '{k}'.")
-        return Aggregation(self.fn, self.metrics, self.name, {**self.params, **params},
-                           self.value_bound, self.precision_bits)
+        return Aggregation(
+            self.fn, self.metrics, self.name, {**self.params, **params}, self.value_bound, self.precision_bits
+        )
 
     def trace(self, num_clients: int, model_size: int, weights=None, client_ids=None, metric_values=None):
         tracer = _Tracer(model_size)
@@ -558,19 +588,23 @@ class Aggregation:
         weights = list(weights) if weights is not None else [1.5 + 0.137 * i for i in range(num_clients)]
         client_ids = list(client_ids) if client_ids is not None else [f'client_{i}' for i in range(num_clients)]
         metric_values = metric_values or [{} for _ in range(num_clients)]
-        clients = [ClientView(tracer, i, client_ids[i], weights[i], self.metrics, metric_values[i])
-                   for i in range(num_clients)]
+        clients = [
+            ClientView(tracer, i, client_ids[i], weights[i], self.metrics, metric_values[i]) for i in range(num_clients)
+        ]
         out = self.fn(AggregationRound(tracer, clients), **self.params)
         if isinstance(out, DividedResult):
             model, divisor = out.numerator, out.denominator
         else:
             model, divisor = out, None
         if not isinstance(model, Encrypted):
-            raise CompilationError(f"The rule must return the new encrypted global model, got "
-                                   f"{type(model).__name__}.")
+            raise CompilationError(
+                f"The rule must return the new encrypted global model, got " f"{type(model).__name__}."
+            )
         if tracer.G.is_const(model.node):
-            raise CompilationError(f"The rule's result is the constant {tracer.G.cval(model.node):g}: it does "
-                                   f"not depend on any encrypted input (e.g. every weight is 0).")
+            raise CompilationError(
+                f"The rule's result is the constant {tracer.G.cval(model.node):g}: it does "
+                f"not depend on any encrypted input (e.g. every weight is 0)."
+            )
         if model.shape != 'vector':
             raise CompilationError("The rule returned a scalar; it must return a model-sized vector.")
         roots = (model.node,) if divisor is None else (model.node, divisor.node)
@@ -583,8 +617,14 @@ class Aggregation:
         return f"<Aggregation {self.name}>"
 
 
-def aggregation(fn: Callable = None, *, metrics: Optional[Dict[str, str]] = None, name: Optional[str] = None,
-                value_bound: float = 8.0, precision_bits: Optional[int] = None):
+def aggregation(
+    fn: Callable = None,
+    *,
+    metrics: Optional[Dict[str, str]] = None,
+    name: Optional[str] = None,
+    value_bound: float = 8.0,
+    precision_bits: Optional[int] = None,
+):
     """Decorator turning `def rule(r): ...` into an Aggregation.
 
     metrics: client metrics the rule reads with c.metric(name), declared as

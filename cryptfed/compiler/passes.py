@@ -15,6 +15,7 @@ These are the passes that worked in the comparison of optimisers on a trust-weig
 FedAvg rule (depth 12 -> 5); generic rewriting searches and e-graphs were slower and
 reached worse graphs, so they are not included.
 """
+
 import heapq
 import math
 
@@ -85,7 +86,7 @@ def _key(G, n, chunks=8):
         r = memo.get(m)
         if r is None:
             stack = [m]
-            while stack:                    # iterative: graphs can be deep
+            while stack:  # iterative: graphs can be deep
                 x = stack[-1]
                 pend = [a for a in G.args(x) if G.enc(a) and a not in memo]
                 if pend:
@@ -134,14 +135,15 @@ def balance_sums(G, roots):
             ts = []
             for a in args:
                 if G.op(a) == 'add' and len(users.get(a, ())) == 1 and a in terms:
-                    ts.extend(terms.pop(a))      # an inner link of the chain: absorbed
+                    ts.extend(terms.pop(a))  # an inner link of the chain: absorbed
                 else:
                     ts.append(new[a])
             terms[n] = ts
             level = ts
             while len(level) > 1:
-                level = [G.add(level[i], level[i + 1]) if i + 1 < len(level) else level[i]
-                         for i in range(0, len(level), 2)]
+                level = [
+                    G.add(level[i], level[i + 1]) if i + 1 < len(level) else level[i] for i in range(0, len(level), 2)
+                ]
             new[n] = level[0]
         elif args:
             new[n] = G.rebuild(op, [new[a] for a in args], attr)
@@ -355,13 +357,17 @@ def evaluate(G, x, a, method, domain=None):
             acc = G.add(G.mul(acc, x), G.const(a[k]))
         return acc
     if method == 'estrin':
-        level = [G.add(G.const(a[i]), G.mul(G.const(a[i + 1]), x)) if i + 1 <= n else G.const(a[i])
-                 for i in range(0, n + 1, 2)]
+        level = [
+            G.add(G.const(a[i]), G.mul(G.const(a[i + 1]), x)) if i + 1 <= n else G.const(a[i])
+            for i in range(0, n + 1, 2)
+        ]
         j = 1
         while len(level) > 1:
             xp = P.square(j)
-            level = [G.add(level[i], G.mul(level[i + 1], xp)) if i + 1 < len(level) else level[i]
-                     for i in range(0, len(level), 2)]
+            level = [
+                G.add(level[i], G.mul(level[i + 1], xp)) if i + 1 < len(level) else level[i]
+                for i in range(0, len(level), 2)
+            ]
             j += 1
         return level[0]
     if method == 'ps':
@@ -376,6 +382,7 @@ def evaluate(G, x, a, method, domain=None):
                 m *= 2
             giant = P.square(int(math.log2(m)))
             return G.add(G.mul(rec(c[m:]), giant), rec(c[:m]))
+
         return rec(a)
     if method == 'cheb':
         lo, hi = domain
@@ -419,8 +426,7 @@ def place_refresh(G, roots, context_depth: int):
     tail, stage = {}, {}
     for n in reversed(order):
         tail[n] = max((tail[u] + levels_of(u) for u in users.get(n, ())), default=0)
-        stage[n] = max((levels_of(u) + (0 if G.op(u) == 'barrier' else stage[u]) for u in users.get(n, ())),
-                       default=0)
+        stage[n] = max((levels_of(u) + (0 if G.op(u) == 'barrier' else stage[u]) for u in users.get(n, ())), default=0)
 
     new = {}
     for n in order:
@@ -429,8 +435,14 @@ def place_refresh(G, roots, context_depth: int):
             new[n] = n
             continue
         m = G.rebuild(op, [new[a] for a in args], attr)
-        if (op == 'barrier' and G.enc(m) and 0 < G.depth(m) <= budget and G.depth(m) + stage[n] > budget
-                and G.depth(m) + tail[n] > context_depth and stage[n] <= budget):
+        if (
+            op == 'barrier'
+            and G.enc(m)
+            and 0 < G.depth(m) <= budget
+            and G.depth(m) + stage[n] > budget
+            and G.depth(m) + tail[n] > context_depth
+            and stage[n] <= budget
+        ):
             # A polynomial step starts here and would not fit: refresh its one
             # input, rather than the several powers of it the step computes.
             m = G.refresh(m)
@@ -439,8 +451,9 @@ def place_refresh(G, roots, context_depth: int):
             step = levels_of(m)
             if step > budget:
                 return None
-            fixed = [G.refresh(a) if (G.enc(a) and G.depth(a) <= budget and G.depth(a) + step > budget) else a
-                     for a in margs]
+            fixed = [
+                G.refresh(a) if (G.enc(a) and G.depth(a) <= budget and G.depth(a) + step > budget) else a for a in margs
+            ]
             m = G.rebuild(G.op(m), fixed, G.attr(m))
             # (the levels after m may still exceed the context: later
             # operations refresh again)

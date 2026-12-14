@@ -29,6 +29,7 @@ adds log2(N). OpenFHE's parameters leave about t/2 bits of slack for a context
 of exactly the ciphertext-product depth, and about t bits per extra level; the
 compiler adds levels accordingly (BGV always needs one more, measured).
 """
+
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -90,8 +91,9 @@ def extra_levels(noise_bits: float, t_bits: int, scheme: str) -> int:
 
 
 # ------------------------------------------------------------------ intervals
-def intervals(G, roots, value_bound: float, model_size: int,
-              domains: Optional[Dict[int, Tuple[float, float]]] = None) -> Dict[int, Tuple[float, float]]:
+def intervals(
+    G, roots, value_bound: float, model_size: int, domains: Optional[Dict[int, Tuple[float, float]]] = None
+) -> Dict[int, Tuple[float, float]]:
     """Value range of every node, inputs in [-value_bound, value_bound]; ranges
     declared with poly(domain=...) / approx are trusted, and so are `domains`
     (e.g. the ranges of polynomial bases, see passes.base_domains)."""
@@ -160,7 +162,7 @@ MAX_EXACT_DENOMINATOR = 1 << 32
 
 def encode_constant(c: float, mode: str, precision_bits: int) -> Tuple[int, int, float]:
     """c ~ p / q. Returns (p, q, relative error)."""
-    if c == int(c) and abs(c) < 2 ** 40:
+    if c == int(c) and abs(c) < 2**40:
         return int(c), 1, 0.0
     if mode == 'exact':
         f = Fraction(c).limit_denominator(MAX_EXACT_DENOMINATOR)
@@ -179,16 +181,17 @@ def encode_constant(c: float, mode: str, precision_bits: int) -> Tuple[int, int,
 @dataclass
 class IntegerPlan:
     """A straight-line integer program. ops[i] = (kind, args, value, shape):
-        ('in', (), name, shape)     encrypted input
-        ('mulc', (i,), k, shape)    times the integer k
-        ('addc', (i,), k, shape)    plus k in every slot
-        ('add', (i, j)) ('neg', (i,)) ('mul', (i, j)) ('sum', (i,))
+    ('in', (), name, shape)     encrypted input
+    ('mulc', (i,), k, shape)    times the integer k
+    ('addc', (i,), k, shape)    plus k in every slot
+    ('add', (i, j)) ('neg', (i,)) ('mul', (i, j)) ('sum', (i,))
     """
+
     ops: List[Tuple[str, tuple, Any, str]]
     outputs: Tuple[int, ...]
-    scales: Tuple[int, ...]             # output scales
-    out_bits: int                       # bits of the largest |output integer|
-    depth: int                          # ciphertext-product depth
+    scales: Tuple[int, ...]  # output scales
+    out_bits: int  # bits of the largest |output integer|
+    depth: int  # ciphertext-product depth
     noise_bits: float
     mode: str
     leaf_bits: int
@@ -228,13 +231,22 @@ class IntegerPlan:
 def output_bounds(G, roots, value_bound: float, model_size: int) -> Tuple[float, ...]:
     """max |value| of every root for inputs in [-value_bound, value_bound]."""
     from .passes import base_domains
+
     iv = intervals(G, roots, value_bound, model_size, base_domains(G, roots))
     return tuple(max(abs(iv[r][0]), abs(iv[r][1])) for r in roots)
 
 
-def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
-                  value_bound: float, model_size: int,
-                  out_bounds: Optional[Tuple[float, ...]] = None) -> IntegerPlan:
+def lower_integer(
+    G,
+    roots,
+    *,
+    mode: str,
+    leaf_bits: int,
+    precision_bits: int,
+    value_bound: float,
+    model_size: int,
+    out_bounds: Optional[Tuple[float, ...]] = None,
+) -> IntegerPlan:
     """Lower an optimised graph to an IntegerPlan (raises CompilationError).
 
     out_bounds: known bounds on the outputs (e.g. computed on the graph as
@@ -321,7 +333,7 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
                 r = push('add', (emit(a, T), emit(b, T)), None, sh)
             else:
                 c, x = (a, b) if G.is_const(a) else (b, a)
-                k = round(Fraction(G.cval(c)) * T)   # T can exceed the float range
+                k = round(Fraction(G.cval(c)) * T)  # T can exceed the float range
                 r = emit(x, T) if k == 0 else push('addc', (emit(x, T),), k, sh)
         memo[key] = r
         return r
@@ -335,8 +347,10 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
     for i, s in enumerate(scales):
         m = min(own[i], out_bounds[i]) if out_bounds is not None else own[i]
         if not math.isfinite(m):
-            raise CompilationError("The rule's output is unbounded for inputs in [-value_bound, value_bound] "
-                                   "(the value range overflows); it cannot be sized for BFV/BGV.")
+            raise CompilationError(
+                "The rule's output is unbounded for inputs in [-value_bound, value_bound] "
+                "(the value range overflows); it cannot be sized for BFV/BGV."
+            )
         # bit_length(ceil(m * s)) = ceil(log2(m * s + 1)), in exact arithmetic (s can be huge)
         out_bits = max(out_bits, math.ceil(Fraction(m) * s).bit_length() + 1)
 
@@ -366,15 +380,30 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
         depth.append(d)
         noise.append(nb)
     return IntegerPlan(
-        ops=ops, outputs=outs, scales=scales, out_bits=out_bits,
-        depth=max(depth[o] for o in outs), noise_bits=max(noise[o] for o in outs), mode=mode,
-        leaf_bits=leaf_bits, max_const_error=max((e for _, _, e in consts.values()), default=0.0),
-        counts=counts)
+        ops=ops,
+        outputs=outs,
+        scales=scales,
+        out_bits=out_bits,
+        depth=max(depth[o] for o in outs),
+        noise_bits=max(noise[o] for o in outs),
+        mode=mode,
+        leaf_bits=leaf_bits,
+        max_const_error=max((e for _, _, e in consts.values()), default=0.0),
+        counts=counts,
+    )
 
 
 # ------------------------------------------------------------------ noise check
-def check_noise(plan: IntegerPlan, cc: Any, public_key: Any, decrypt: Any, value_bound: float,
-                chunks: int = 1, margin_bits: int = 4, seed: int = 0) -> bool:
+def check_noise(
+    plan: IntegerPlan,
+    cc: Any,
+    public_key: Any,
+    decrypt: Any,
+    value_bound: float,
+    chunks: int = 1,
+    margin_bits: int = 4,
+    seed: int = 0,
+) -> bool:
     """Does `plan` decrypt exactly in this context, with margin_bits to spare?
 
     How much noise BFV/BGV tolerate depends on the moduli OpenFHE picks for a
@@ -405,8 +434,9 @@ def check_noise(plan: IntegerPlan, cc: Any, public_key: Any, decrypt: Any, value
         if shape == 'vec':
             x = rng.choice([-M, M], size=chunks * N)
             ints[name] = x
-            bindings[name] = [cc.Encrypt(public_key, cc.MakePackedPlaintext(x[i * N:(i + 1) * N].tolist()))
-                              for i in range(chunks)]
+            bindings[name] = [
+                cc.Encrypt(public_key, cc.MakePackedPlaintext(x[i * N : (i + 1) * N].tolist())) for i in range(chunks)
+            ]
         else:
             v = int(rng.choice([-M, M]))
             ints[name] = v
@@ -435,7 +465,7 @@ def check_noise(plan: IntegerPlan, cc: Any, public_key: Any, decrypt: Any, value
                     return False
                 pt.SetLength(N)
                 got = pt.GetPackedValue()
-                want = exp[i * N:(i + 1) * N]
+                want = exp[i * N : (i + 1) * N]
                 if any(centred(int(g) - int(w) * factor) != 0 for g, w in zip(got, want)):
                     return False
     return True
@@ -447,6 +477,7 @@ def execute_integer(plan: IntegerPlan, bindings: Dict[str, Any], cc: Any, slot_c
     ciphertext chunks, scalar inputs one ciphertext holding the value in every
     slot. Returns (outputs, stats): chunk lists for vectors, a ciphertext for scalars."""
     import time
+
     t = cc.GetPlaintextModulus()
     plain = {}
 

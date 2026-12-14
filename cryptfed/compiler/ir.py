@@ -35,6 +35,7 @@ to every slot.
 Depth follows CKKS with FLEXIBLEAUTO rescaling: every multiplication by a
 ciphertext or by a plaintext constant other than +-1 consumes one level.
 """
+
 import math
 from typing import Dict, Tuple
 
@@ -54,10 +55,11 @@ class Graph:
     multiplicative depth and declared value ranges, which the passes use to
     rewrite it and the cost model to price it.
     """
+
     def __init__(self):
-        self.nodes = []      # id -> (op, args, attr)
+        self.nodes = []  # id -> (op, args, attr)
         self.index = {}
-        self.domains: Dict[int, Tuple[float, float]] = {}   # declared value ranges
+        self.domains: Dict[int, Tuple[float, float]] = {}  # declared value ranges
         self._shape, self._enc, self._depth, self._zp = {}, {}, {}, {}
 
     # ---------------------------------------------------------------- building
@@ -249,7 +251,7 @@ class Graph:
             if op in ('var', 'const', 'refresh'):
                 d = 0
             elif op in ('pack', 'extract'):
-                d = max((self.depth(a) for a in args if self.enc(a)), default=0) + 1     # one mask product
+                d = max((self.depth(a) for a in args if self.enc(a)), default=0) + 1  # one mask product
             elif op in ('add', 'neg', 'sumslots', 'barrier', 'abs', 'sign', 'netout'):
                 # (abs, sign, netout: placeholders until they are lowered)
                 d = max(self.depth(a) for a in args if self.enc(a)) if self.enc(n) else 0
@@ -354,7 +356,7 @@ class Graph:
                 v = np.polynomial.chebyshev.chebval(t, coeffs)
             elif op in ('barrier', 'refresh'):
                 v = val[args[0]]
-            elif op == 'abs':                       # exact, before lowering
+            elif op == 'abs':  # exact, before lowering
                 v = attr[3] * np.abs(val[args[0]])
             elif op == 'sign':
                 v = attr[3] * np.sign(val[args[0]])

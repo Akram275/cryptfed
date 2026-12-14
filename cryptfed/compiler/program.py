@@ -1,4 +1,5 @@
 """Compile an Aggregation into an optimised, executable graph (CKKS, BFV or BGV)."""
+
 import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -24,7 +25,7 @@ MAX_POWER_BASIS_DEGREE = 15
 #: for 3e8, wrong values or decryption failures beyond), whatever the order of
 #: evaluation, while OpenFHE's Chebyshev series stays at 1e-9. Above this
 #: magnitude only Chebyshev evaluation is accepted.
-MAX_POWER_MAGNITUDE = 2.0 ** 20
+MAX_POWER_MAGNITUDE = 2.0**20
 SCHEMES = ('ckks', 'bfv', 'bgv')
 #: Input precisions tried for BFV/BGV, finest first.
 INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
@@ -100,6 +101,7 @@ def _node_bounds(G, roots, value_bound: float, model_size: int, domains=None):
     with another base) gets that polynomial's exact range."""
     from .dsl import polynomial_range
     from .integer import intervals
+
     dom = dict(domains or {})
     rep, maximal = _maximal_polynomials(G, roots)
     extra = {}
@@ -127,8 +129,8 @@ def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[
     constants: it scales with constant products and, through a product of two
     ciphertexts, with the other operand's range. bounds() returns the value
     range of every node (see _node_bounds), computed on first use."""
-    add_limit = 2.0 ** CKKS_CONST_ADD_BITS
-    prod_limit = 2.0 ** CKKS_CONST_PRODUCT_BITS
+    add_limit = 2.0**CKKS_CONST_ADD_BITS
+    prod_limit = 2.0**CKKS_CONST_PRODUCT_BITS
     iv = None
     load = {}
     for n in G.topo(roots):
@@ -178,7 +180,7 @@ def _last_level_hazard(G, roots, depth: int, model_size: int, bounds: Callable[[
         elif op == 'barrier':
             load[n] = load[args[0]]
         elif op == 'refresh':
-            load[n] = 0.0                   # encrypted afresh: no constant left in the encoding
+            load[n] = 0.0  # encrypted afresh: no constant left in the encoding
         elif op == 'pack':
             load[n] = max([load.get(a, abs(G.cval(a)) if G.is_const(a) else 0.0) for a in args]) + abs(attr[0])
         elif op == 'extract':
@@ -229,6 +231,7 @@ class CompiledAggregation:
     candidates, and explain() prints a readable report. run_plain() runs the
     circuit with numpy, run_encrypted() on ciphertexts.
     """
+
     rule_name: str
     graph: Graph
     roots: Tuple[int, ...]
@@ -244,12 +247,12 @@ class CompiledAggregation:
     candidates: List[Dict[str, Any]] = field(default_factory=list)
     traced_depth: int = 0
     scheme: str = 'ckks'
-    plan: Optional[IntegerPlan] = None      # BFV/BGV: the fixed-point integer program
-    plaintext_bits: int = 0                 # BFV/BGV: size of the plaintext modulus
-    value_bound: float = 0.0                # bound on every encrypted input (BFV/BGV: enforced)
-    output_bound: float = 0.0               # bound on |every output| implied by value_bound
-    range_levels: int = 0                   # CKKS: spare level for large values at the last level
-    refresh_depth: int = 0                  # CKKS: context depth the refreshes were placed for
+    plan: Optional[IntegerPlan] = None  # BFV/BGV: the fixed-point integer program
+    plaintext_bits: int = 0  # BFV/BGV: size of the plaintext modulus
+    value_bound: float = 0.0  # bound on every encrypted input (BFV/BGV: enforced)
+    output_bound: float = 0.0  # bound on |every output| implied by value_bound
+    range_levels: int = 0  # CKKS: spare level for large values at the last level
+    refresh_depth: int = 0  # CKKS: context depth the refreshes were placed for
 
     @property
     def context_depth(self) -> int:
@@ -325,26 +328,38 @@ class CompiledAggregation:
             f"Aggregation '{self.rule_name}' for {self.num_clients} clients, {self.model_size} parameters "
             f"({self.scheme.upper()})",
             f"  chosen pipeline : {self.pipeline}",
-            (f"  depth           : {self.depth} ({self.plan.depth} from ciphertext products, "
-             f"{self.depth - self.plan.depth} for noise)" if self.plan is not None else
-             f"  depth           : {self.depth} (as written: {self.traced_depth})"
-             + (f", context depth {self.refresh_depth} with refreshes" if self.refresh_depth else '')
-             + (f" + {self.range_levels} spare level (CKKS range: outputs up to {self.output_bound:.3g}"
-                f", or large constants at the last level)" if self.range_levels else '')),
+            (
+                f"  depth           : {self.depth} ({self.plan.depth} from ciphertext products, "
+                f"{self.depth - self.plan.depth} for noise)"
+                if self.plan is not None
+                else f"  depth           : {self.depth} (as written: {self.traced_depth})"
+                + (f", context depth {self.refresh_depth} with refreshes" if self.refresh_depth else '')
+                + (
+                    f" + {self.range_levels} spare level (CKKS range: outputs up to {self.output_bound:.3g}"
+                    f", or large constants at the last level)"
+                    if self.range_levels
+                    else ''
+                )
+            ),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
             + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else '')
-            + (f", {c['refresh']} refreshes in {c['refresh_rounds']} rounds with the key holders"
-               if c.get('refresh') else ''),
+            + (
+                f", {c['refresh']} refreshes in {c['refresh_rounds']} rounds with the key holders"
+                if c.get('refresh')
+                else ''
+            ),
             f"  predicted cost  : {self.predicted_cost / 1000:.2f} (relative, ~seconds on 8 cores)",
         ]
         if self.plan is not None:
             p = self.plan
-            lines.append(f"  fixed point     : inputs in [-{self.value_bound:g}, {self.value_bound:g}] at "
-                         f"2^-{p.leaf_bits}, constants "
-                         + ("exact" if p.max_const_error == 0 else f"rounded (rel. error <= {p.max_const_error:.1e})")
-                         + f", plaintext modulus {self.plaintext_bits} bits "
-                         f"(outputs need {p.out_bits})")
+            lines.append(
+                f"  fixed point     : inputs in [-{self.value_bound:g}, {self.value_bound:g}] at "
+                f"2^-{p.leaf_bits}, constants "
+                + ("exact" if p.max_const_error == 0 else f"rounded (rel. error <= {p.max_const_error:.1e})")
+                + f", plaintext modulus {self.plaintext_bits} bits "
+                f"(outputs need {p.out_bits})"
+            )
         if self.has_divisor:
             lines.append("  output          : model / encrypted scalar, divided after decryption")
         lines += [f"  note            : {n}" for n in self.notes]
@@ -356,8 +371,9 @@ class CompiledAggregation:
             flag = '' if cand['feasible'] else '  [' + cand.get('reason', 'exceeds the context depth') + ']'
             if cand.get('unsafe'):
                 flag = '  [skipped: power basis unstable at this degree or domain]'
-            lines.append(f"    {cand['pipeline']:<32} {cand['depth']:>3} {cand['ring']:>7} "
-                         f"{cand['cost'] / 1000:>8.2f}{flag}")
+            lines.append(
+                f"    {cand['pipeline']:<32} {cand['depth']:>3} {cand['ring']:>7} " f"{cand['cost'] / 1000:>8.2f}{flag}"
+            )
         return '\n'.join(lines)
 
 
@@ -376,15 +392,26 @@ def _candidates(G, roots, methods=('estrin', 'ps', 'cheb', 'horner')):
     return out
 
 
-def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
-                        scheme: str = 'ckks', weights=None, client_ids=None, metric_values=None,
-                        ring_for_depth: Optional[Callable[..., int]] = None,
-                        context_depth: Optional[int] = None, ring_dim: Optional[int] = None,
-                        max_depth: int = 30, plaintext_bits: Optional[int] = None,
-                        precision_bits: Optional[int] = None,
-                        max_plaintext_bits: Optional[int] = None,
-                        noise_budget_bits: Optional[float] = None,
-                        pipeline: Optional[str] = None, refresh: Union[bool, int] = False) -> CompiledAggregation:
+def compile_aggregation(
+    rule: Aggregation,
+    num_clients: int,
+    model_size: int,
+    *,
+    scheme: str = 'ckks',
+    weights=None,
+    client_ids=None,
+    metric_values=None,
+    ring_for_depth: Optional[Callable[..., int]] = None,
+    context_depth: Optional[int] = None,
+    ring_dim: Optional[int] = None,
+    max_depth: int = 30,
+    plaintext_bits: Optional[int] = None,
+    precision_bits: Optional[int] = None,
+    max_plaintext_bits: Optional[int] = None,
+    noise_budget_bits: Optional[float] = None,
+    pipeline: Optional[str] = None,
+    refresh: Union[bool, int] = False,
+) -> CompiledAggregation:
     """Trace `rule` for `num_clients` clients and pick the cheapest optimised graph.
 
     scheme: 'ckks' (approximate arithmetic, polynomials, any depth) or 'bfv' /
@@ -432,20 +459,39 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
     if comparisons and scheme != 'ckks':
         raise CompilationError(
             f"Comparisons (minimum, maximum, clip, absolute, sign) need CKKS: {scheme.upper()} would need a "
-            f"small plaintext modulus for them, and the rest of the rule needs a large one. Use scheme='ckks'.")
+            f"small plaintext modulus for them, and the rest of the rule needs a large one. Use scheme='ckks'."
+        )
     if scheme != 'ckks':
-        return _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for_depth,
-                                context_depth, ring_dim, plaintext_bits, precision_bits, max_plaintext_bits,
-                                bounds, noise_budget_bits, pipeline)
+        return _compile_integer(
+            rule,
+            tracer,
+            roots,
+            scheme,
+            num_clients,
+            model_size,
+            ring_for_depth,
+            context_depth,
+            ring_dim,
+            plaintext_bits,
+            precision_bits,
+            max_plaintext_bits,
+            bounds,
+            noise_budget_bits,
+            pipeline,
+        )
     ring_for_depth = ring_for_depth or default_ring_for_depth()
-    refresh_shares = refresh if isinstance(refresh, int) and not isinstance(refresh, bool) and refresh > 1 \
+    refresh_shares = (
+        refresh
+        if isinstance(refresh, int) and not isinstance(refresh, bool) and refresh > 1
         else cost_model.REFRESH_BASE_SHARES
+    )
     if comparisons:
         # Each way of evaluating |x| gives its own graph; all are candidates.
         ranges = intervals(G, roots, rule.value_bound, model_size, passes.base_domains(G, roots))
         uses_abs = any(G.op(n) == 'abs' for n in G.topo(roots))
-        lowerings = [(m, *compare.lower(G, roots, m, ranges))
-                     for m in (compare.METHODS if uses_abs else compare.METHODS[:1])]
+        lowerings = [
+            (m, *compare.lower(G, roots, m, ranges)) for m in (compare.METHODS if uses_abs else compare.METHODS[:1])
+        ]
     else:
         lowerings = [(None, roots, [])]
     domains = {}
@@ -453,13 +499,15 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         domains.update(passes.base_domains(G, r))
     traced_depth = max(G.depth(r) for r in lowerings[0][1])
     bound = max(bounds)
-    large_outputs = not bound <= 2.0 ** CKKS_LAST_LEVEL_BITS
+    large_outputs = not bound <= 2.0**CKKS_LAST_LEVEL_BITS
     extra_notes = []
-    if not bound <= 2.0 ** CKKS_SPARE_LEVEL_BITS:
-        extra_notes.append(f"WARNING: for inputs up to value_bound={rule.value_bound:g} the outputs can reach "
-                           f"{bound:.3g}, beyond what CKKS decrypts correctly (~2^{CKKS_SPARE_LEVEL_BITS + 1} "
-                           f"with a spare level). Normalise the rule (e.g. divide sample counts by "
-                           f"r.total_weight) or lower value_bound if the inputs are smaller.")
+    if not bound <= 2.0**CKKS_SPARE_LEVEL_BITS:
+        extra_notes.append(
+            f"WARNING: for inputs up to value_bound={rule.value_bound:g} the outputs can reach "
+            f"{bound:.3g}, beyond what CKKS decrypts correctly (~2^{CKKS_SPARE_LEVEL_BITS + 1} "
+            f"with a spare level). Normalise the rule (e.g. divide sample counts by "
+            f"r.total_weight) or lower value_bound if the inputs are smaller."
+        )
     limit = context_depth if context_depth is not None else max_depth
 
     candidates = []
@@ -491,16 +539,21 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
 
         def consider(name, r, info, unsafe, cmp_notes, ctx=None):
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _last_level_hazard(
-                G, r, D, model_size, lambda: bounds(r))))
+            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, lambda: bounds(r))))
             C = max(D + spare, ctx or 0)
             feasible = not unsafe and C <= limit
             try:
                 if not feasible and ring_dim is None:
-                    raise ValueError    # (rings of very deep contexts are slow to look up)
+                    raise ValueError  # (rings of very deep contexts are slow to look up)
                 N = ring_dim or ring_for_depth(max(C, 1))
-                cost = predict(G, r, N, model_size, context_depth if context_depth is not None else C,
-                               refresh_shares=refresh_shares)
+                cost = predict(
+                    G,
+                    r,
+                    N,
+                    model_size,
+                    context_depth if context_depth is not None else C,
+                    refresh_shares=refresh_shares,
+                )
             except ValueError:
                 N, cost, feasible = 0, float('inf'), False
             rows.append(dict(pipeline=name, depth=D, ring=N, cost=cost, feasible=feasible, unsafe=unsafe))
@@ -510,11 +563,13 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
         seen, deep = set(), []
         for name, r, info, unstable, cmp_notes in candidates:
             if tuple(r) in seen:
-                continue                # the same graph, reached by another pipeline
+                continue  # the same graph, reached by another pipeline
             seen.add(tuple(r))
             D = max(G.depth(x) for x in r)
-            unsafe = (any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
-                      or sum(p['method'] == 'cheb' for p in info) < unstable)
+            unsafe = (
+                any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
+                or sum(p['method'] == 'cheb' for p in info) < unstable
+            )
             consider(name, r, info, unsafe, cmp_notes)
             if refresh and not unsafe:
                 deep.append((name, r, info, cmp_notes, D))
@@ -523,7 +578,7 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
             name, r, info, cmp_notes, D = cand
             for ctx in depths:
                 if D + 1 <= ctx:
-                    continue            # fits without refreshing (spare level included)
+                    continue  # fits without refreshing (spare level included)
                 r2 = passes.place_refresh(G, r, ctx)
                 if r2 is not None:
                     consider(f"{name} +refresh@{ctx}", r2, info, False, cmp_notes, ctx)
@@ -554,41 +609,71 @@ def compile_aggregation(rule: Aggregation, num_clients: int, model_size: int, *,
             f"{bound:.3g}, or it applies large constants at the last level, and CKKS would decrypt the "
             f"result incorrectly. The context was sized for the values seen at setup; keep plaintext "
             f"metrics and weights on the scale they had there (e.g. normalise them), or lower value_bound "
-            f"if the inputs are smaller.")
+            f"if the inputs are smaller."
+        )
     if best is None:
         need = min((r['depth'] for r in rows if not r['unsafe']), default=None)
         if need is None:
-            raise CompilationError("Every evaluation of the rule's polynomials is numerically unstable under "
-                                   "CKKS: declare a domain for them (poly(..., domain=...) or approx).")
-        hint = '' if refresh else (" Threshold CKKS (fhe_scheme='threshold_ckks') can refresh ciphertexts "
-                                   "with the key holders and run deeper rules.")
-        raise CompilationError(f"The rule needs multiplicative depth {need}, more than the "
-                               f"{limit} available.{hint}")
+            raise CompilationError(
+                "Every evaluation of the rule's polynomials is numerically unstable under "
+                "CKKS: declare a domain for them (poly(..., domain=...) or approx)."
+            )
+        hint = (
+            ''
+            if refresh
+            else (
+                " Threshold CKKS (fhe_scheme='threshold_ckks') can refresh ciphertexts "
+                "with the key holders and run deeper rules."
+            )
+        )
+        raise CompilationError(
+            f"The rule needs multiplicative depth {need}, more than the " f"{limit} available.{hint}"
+        )
     cost, _, N, name, r, info, range_levels, cmp_notes, refresh_depth = best
     D = max(G.depth(x) for x in r)
-    raw_notes = list(tracer.notes) + list(cmp_notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
-                                      for p in info] + extra_notes
+    raw_notes = (
+        list(tracer.notes)
+        + list(cmp_notes)
+        + [f"polynomial of degree {p['degree']} evaluated with {p['method']}" for p in info]
+        + extra_notes
+    )
     if refresh_depth:
-        raw_notes.append(f"context depth {refresh_depth}: values are refreshed with the key holders "
-                         f"when {passes.REFRESH_SPARE_LEVELS} levels are left; each refresh adds an "
-                         f"absolute error of about 2e-6")
+        raw_notes.append(
+            f"context depth {refresh_depth}: values are refreshed with the key holders "
+            f"when {passes.REFRESH_SPARE_LEVELS} levels are left; each refresh adds an "
+            f"absolute error of about 2e-6"
+        )
     notes = []
     for note in dict.fromkeys(raw_notes):
         k = raw_notes.count(note)
         notes.append(note + (f" (x{k})" if k > 1 else ''))
     return CompiledAggregation(
-        rule_name=rule.name, graph=G, roots=tuple(r), depth=D, ring_dim=N, model_size=model_size,
-        num_clients=num_clients, pipeline=name, predicted_cost=cost,
+        rule_name=rule.name,
+        graph=G,
+        roots=tuple(r),
+        depth=D,
+        ring_dim=N,
+        model_size=model_size,
+        num_clients=num_clients,
+        pipeline=name,
+        predicted_cost=cost,
         counts=G.counts(tuple(r), max(1, math.ceil(model_size / (N // 2)))),
-        uses_global_model=tracer.uses_global_model, notes=notes, candidates=rows,
-        traced_depth=traced_depth, value_bound=float(rule.value_bound), output_bound=bound,
-        range_levels=range_levels if not refresh_depth else 0, refresh_depth=refresh_depth)
+        uses_global_model=tracer.uses_global_model,
+        notes=notes,
+        candidates=rows,
+        traced_depth=traced_depth,
+        value_bound=float(rule.value_bound),
+        output_bound=bound,
+        range_levels=range_levels if not refresh_depth else 0,
+        refresh_depth=refresh_depth,
+    )
 
 
 # ------------------------------------------------------------------ BFV / BGV
 def default_integer_ring(scheme: str):
     """(depth, plaintext_bits) -> ring dimension OpenFHE picks (single-key parameters)."""
     from ..fhe import BFVManager, BGVManager
+
     manager = BGVManager() if scheme == 'bgv' else BFVManager()
     return manager.ring_dim_for
 
@@ -611,9 +696,23 @@ def integer_cost(plan: IntegerPlan, ring_dim: int, depth: int, model_size: int) 
     return total
 
 
-def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_for, context_depth,
-                     ring_dim, plaintext_bits, precision_bits, max_plaintext_bits=None, bounds=None,
-                     noise_budget_bits=None, pipeline=None):
+def _compile_integer(
+    rule,
+    tracer,
+    roots,
+    scheme,
+    num_clients,
+    model_size,
+    ring_for,
+    context_depth,
+    ring_dim,
+    plaintext_bits,
+    precision_bits,
+    max_plaintext_bits=None,
+    bounds=None,
+    noise_budget_bits=None,
+    pipeline=None,
+):
     G = tracer.G
     for n in G.topo(roots):
         if G.op(n) == 'cheb':
@@ -622,8 +721,11 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
     in_session = plaintext_bits is not None
     cap = plaintext_bits if in_session else min(MAX_T_BITS[scheme], max_plaintext_bits or 99)
     bound = float(rule.value_bound)
-    precisions = [precision_bits] if precision_bits else (
-        [rule.precision_bits] if rule.precision_bits else list(INTEGER_PRECISIONS))
+    precisions = (
+        [precision_bits]
+        if precision_bits
+        else ([rule.precision_bits] if rule.precision_bits else list(INTEGER_PRECISIONS))
+    )
     graphs = _candidates(G, roots, methods=('estrin', 'ps', 'horner'))
     if pipeline is not None:
         graphs = [g for g in graphs if g[0] == pipeline.split(' [')[0]] or graphs
@@ -635,11 +737,18 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
             for mode in ('exact', 'binary'):
                 label = f"{name} [{mode}, 2^-{bits}]"
                 try:
-                    plan = lower_integer(G, r, mode=mode, leaf_bits=bits, precision_bits=bits,
-                                         value_bound=bound, model_size=model_size, out_bounds=bounds)
+                    plan = lower_integer(
+                        G,
+                        r,
+                        mode=mode,
+                        leaf_bits=bits,
+                        precision_bits=bits,
+                        value_bound=bound,
+                        model_size=model_size,
+                        out_bounds=bounds,
+                    )
                 except CompilationError as e:
-                    rows.append(dict(pipeline=label, depth=0, ring=0, cost=float('inf'), feasible=False,
-                                     reason=str(e)))
+                    rows.append(dict(pipeline=label, depth=0, ring=0, cost=float('inf'), feasible=False, reason=str(e)))
                     continue
                 tb = plaintext_bits if in_session else plan.t_bits()
                 # Before a session: the noise model's estimate (prepare() then
@@ -658,8 +767,9 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
                     row['reason'] = f"needs depth {plan.depth + (scheme == 'bgv')}, context has {context_depth}"
                     continue
                 if verified and plan.noise_bits > noise_budget_bits:
-                    row['reason'] = (f"{plan.noise_bits:.0f} bits of noise, the context was verified for "
-                                     f"{noise_budget_bits:.0f}")
+                    row['reason'] = (
+                        f"{plan.noise_bits:.0f} bits of noise, the context was verified for " f"{noise_budget_bits:.0f}"
+                    )
                     continue
                 if in_session and C > context_depth:
                     row['reason'] = f"needs depth {C}, context has {context_depth}"
@@ -677,21 +787,25 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
     if best is None and in_session:
         other = [row['reason'] for row in rows if 'reason' in row and 'plaintext modulus' not in row['reason']]
         if other:
-            raise CompilationError(f"This round's program does not fit the session's {scheme.upper()} context "
-                                   f"({other[0]}): its sample counts or plaintext metrics differ too much from "
-                                   f"those the context was sized for.")
+            raise CompilationError(
+                f"This round's program does not fit the session's {scheme.upper()} context "
+                f"({other[0]}): its sample counts or plaintext metrics differ too much from "
+                f"those the context was sized for."
+            )
     if best is None:
         need = f" (the smallest needs {smallest[0]} bits at precision 2^-{smallest[1]})" if smallest else ''
         raise CompilationError(
             f"The rule does not fit {scheme.upper()}: its outputs need a plaintext modulus larger than "
             f"{cap} bits{need}. BFV/BGV have no rescaling, so every product multiplies the fixed-point "
-            f"scales. Lower @aggregation(value_bound=...), lower precision_bits, or use CKKS.")
+            f"scales. Lower @aggregation(value_bound=...), lower precision_bits, or use CKKS."
+        )
     cost, C, N, tb, name, r, info, plan = best
-    raw_notes = list(tracer.notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}"
-                                      for p in info]
+    raw_notes = list(tracer.notes) + [f"polynomial of degree {p['degree']} evaluated with {p['method']}" for p in info]
     if plan.max_const_error > MAX_CONSTANT_ERROR:
-        raw_notes.append(f"WARNING: constants are rounded by up to {100 * plan.max_const_error:.2g}% to fit "
-                         f"the plaintext modulus; lower value_bound or use CKKS for exact weights.")
+        raw_notes.append(
+            f"WARNING: constants are rounded by up to {100 * plan.max_const_error:.2g}% to fit "
+            f"the plaintext modulus; lower value_bound or use CKKS for exact weights."
+        )
     notes = []
     for note in dict.fromkeys(raw_notes):
         k = raw_notes.count(note)
@@ -703,8 +817,23 @@ def _compile_integer(rule, tracer, roots, scheme, num_clients, model_size, ring_
         if key:
             counts[key] += chunks if (shape == 'vec' and kind != 'sum') else 1
     return CompiledAggregation(
-        rule_name=rule.name, graph=G, roots=tuple(r), depth=C, ring_dim=N, model_size=model_size,
-        num_clients=num_clients, pipeline=name, predicted_cost=cost, counts=counts,
-        uses_global_model=tracer.uses_global_model, notes=notes, candidates=rows,
-        traced_depth=max(G.depth(x) for x in roots), scheme=scheme, plan=plan, plaintext_bits=tb,
-        value_bound=bound, output_bound=max(bounds) if bounds else 0.0)
+        rule_name=rule.name,
+        graph=G,
+        roots=tuple(r),
+        depth=C,
+        ring_dim=N,
+        model_size=model_size,
+        num_clients=num_clients,
+        pipeline=name,
+        predicted_cost=cost,
+        counts=counts,
+        uses_global_model=tracer.uses_global_model,
+        notes=notes,
+        candidates=rows,
+        traced_depth=max(G.depth(x) for x in roots),
+        scheme=scheme,
+        plan=plan,
+        plaintext_bits=tb,
+        value_bound=bound,
+        output_bound=max(bounds) if bounds else 0.0,
+    )

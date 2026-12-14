@@ -28,11 +28,23 @@ an output is at most (layers) * precision * (hi - lo) / 2. Near ties are where
 it is reached: two values closer than the comparison's resolution come out as
 a blend of the two, which for a median or a trimmed mean costs at most their gap.
 """
+
 import functools
 from typing import Dict, List, Sequence, Tuple
 
-from .dsl import (CompilationError, DividedResult, Encrypted, _domain, _extreme2, _need, _precision, _span,
-                  _tree, divide_at_decryption, sign)
+from .dsl import (
+    CompilationError,
+    DividedResult,
+    Encrypted,
+    _domain,
+    _extreme2,
+    _need,
+    _precision,
+    _span,
+    _tree,
+    divide_at_decryption,
+    sign,
+)
 
 
 @functools.lru_cache(maxsize=None)
@@ -52,7 +64,7 @@ def batcher_network(n: int) -> Tuple[Tuple[Tuple[int, int], ...], ...]:
             for j in range(k % p, p2 - k, 2 * k):
                 for i in range(min(k, p2 - j - k)):
                     a, b = i + j, i + j + k
-                    if a // (2 * p) == b // (2 * p) and b < n:     # (b >= n: padding, +inf)
+                    if a // (2 * p) == b // (2 * p) and b < n:  # (b >= n: padding, +inf)
                         layer.append((a, b))
             if layer:
                 layers.append(tuple(layer))
@@ -73,8 +85,7 @@ def _values(xs, what):
         if x._t is not t:
             raise CompilationError("Values from two different aggregation traces were mixed.")
     if len({x.shape for x in enc}) > 1:
-        raise CompilationError(f"{what}: all values must have the same shape (all model vectors or all "
-                               f"scalars).")
+        raise CompilationError(f"{what}: all values must have the same shape (all model vectors or all " f"scalars).")
     return xs
 
 
@@ -115,8 +126,10 @@ def _network(xs, outputs: Sequence[int], domain, precision, what):
             if not isinstance(a, Encrypted):
                 a, b = b, a
             wires[i], wires[j] = _extreme2(-1, a, b, span, p), _extreme2(1, a, b, span, p)
-    t.notes.append(f"{what} of {n} values: {sum(len(layer) for layer in keep)} compare-exchanges in "
-                   f"{sum(1 for layer in keep if layer)} layers")
+    t.notes.append(
+        f"{what} of {n} values: {sum(len(layer) for layer in keep)} compare-exchanges in "
+        f"{sum(1 for layer in keep if layer)} layers"
+    )
     return [wires[k] for k in outputs]
 
 
@@ -212,8 +225,10 @@ def _score_domain(scores, domain, tolerance, what):
         if x.shape != 'scalar':
             raise CompilationError(f"{what} compares scalars (one score per client), not model vectors.")
     if domain is None:
-        raise CompilationError(f"{what} needs domain=(lo, hi), a bound on the scores: the comparisons "
-                               f"and the tolerance are relative to it.")
+        raise CompilationError(
+            f"{what} needs domain=(lo, hi), a bound on the scores: the comparisons "
+            f"and the tolerance are relative to it."
+        )
     lo, hi = _domain(domain, what)
     tolerance = float(tolerance)
     if not tolerance > 0:
@@ -335,8 +350,11 @@ def _build_group(G, key, members, new, notes):
     for g, net in enumerate(nets):
         for k in members[net]:
             out[(net, k)] = wires[k] if len(nets) == 1 else G.extract(wires[k], g)
-    what = f"{len(nets)} networks of {n} values, batched in one ciphertext" if len(nets) > 1 else \
-        f"a network of {n} values"
+    what = (
+        f"{len(nets)} networks of {n} values, batched in one ciphertext"
+        if len(nets) > 1
+        else f"a network of {n} values"
+    )
     notes.append(f"{what}: {comparators} compare-exchanges in {depth_layers} layers")
     return out
 
@@ -355,8 +373,12 @@ def merge_extracts(G, roots):
             new[n] = n
             continue
         a = [new[x] for x in args]
-        if (op == 'add' and all(G.op(x) == 'extract' for x in a) and G.attr(a[0]) == G.attr(a[1])
-                and all(len(users.get(x, ())) == 1 for x in args)):
+        if (
+            op == 'add'
+            and all(G.op(x) == 'extract' for x in a)
+            and G.attr(a[0]) == G.attr(a[1])
+            and all(len(users.get(x, ())) == 1 for x in args)
+        ):
             r = G.extract(G.add(G.args(a[0])[0], G.args(a[1])[0]), G.attr(a[0])[0])
         else:
             r = G.rebuild(op, a, attr)

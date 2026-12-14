@@ -23,6 +23,7 @@ to vanish at 0, so abs() and sign() preserve the zero padding of model vectors.
 Outside its domain a comparison is wrong (the composite sign flips at 1.1 M and
 diverges at 1.2 M): the domain is a promise about the inputs.
 """
+
 import functools
 import math
 from math import comb
@@ -33,10 +34,10 @@ import numpy as np
 from . import passes
 
 #: sign(x) counts as exact where |approximation - sign| <= SIGN_TOLERANCE.
-SIGN_TOLERANCE = 2.0 ** -10
+SIGN_TOLERANCE = 2.0**-10
 MAX_G_STEPS = 10
 F_STEPS = 2
-CHEB_DEGREES = tuple(2 ** m for m in range(3, 13))       # 8 .. 4096
+CHEB_DEGREES = tuple(2**m for m in range(3, 13))  # 8 .. 4096
 METHODS = ('composite', 'cheb')
 
 # Cheon, Kim, Kim (ASIACRYPT 2020): g_3 has coefficients over 2^10
@@ -49,7 +50,7 @@ def _f(n):
     x = np.polynomial.Polynomial([0.0, 1.0])
     one_minus = np.polynomial.Polynomial([1.0, 0.0, -1.0])
     for i in range(n + 1):
-        p = p + comb(2 * i, i) / 4 ** i * x * one_minus ** i
+        p = p + comb(2 * i, i) / 4**i * x * one_minus**i
     return p.coef
 
 
@@ -110,6 +111,7 @@ def choose_abs(method: str, precision: float):
                 return j, err, 3 * (j + F_STEPS) + 1
     else:
         from .ir import cheb_depth
+
         for d, err in cheb_table():
             if err <= precision:
                 return d, err, cheb_depth(d)
@@ -147,7 +149,7 @@ def _sign_circuit(G, x, M: float, j: int, out_scale: float = 1.0):
     for i, c in enumerate(steps):
         c = np.array(c, dtype=float)
         if i == 0 and inline:
-            c = c / M ** np.arange(len(c))          # the normalisation rides on the coefficients
+            c = c / M ** np.arange(len(c))  # the normalisation rides on the coefficients
         last = i == len(steps) - 1
         if last:
             c = c * out_scale
@@ -176,35 +178,44 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
         op, args, attr = G.nodes[n]
         if op in ('abs', 'sign'):
             from .dsl import CompilationError
+
             x = go(args[0])
             lo, hi, precision, scale = attr
             if lo is None:
                 lo, hi = ranges[args[0]]
             M = max(abs(lo), abs(hi))
             if not math.isfinite(M):
-                raise CompilationError(f"The values compared by {'a comparison' if op == 'abs' else 'sign'} "
-                                       f"have no finite bound: give domain=(lo, hi).")
+                raise CompilationError(
+                    f"The values compared by {'a comparison' if op == 'abs' else 'sign'} "
+                    f"have no finite bound: give domain=(lo, hi)."
+                )
             if M == 0.0:
                 r = G.const(0.0)
             elif op == 'sign':
                 pick = choose_sign(precision)
                 if pick is None:
-                    raise CompilationError(f"sign: precision {precision:g} is finer than the finest supported "
-                                           f"({finest()[1]:.1e} of the domain).")
+                    raise CompilationError(
+                        f"sign: precision {precision:g} is finer than the finest supported "
+                        f"({finest()[1]:.1e} of the domain)."
+                    )
                 j, gap, depth = pick
                 depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
                 _declare(G, x, M)
                 r = _sign_circuit(G, x, M, j, scale)
-                notes.append(f"sign on [-{M:.3g}, {M:.3g}] by g3^{j} f3^{F_STEPS} (depth {depth}): exact for "
-                             f"|x| >= {gap * M:.1e}")
+                notes.append(
+                    f"sign on [-{M:.3g}, {M:.3g}] by g3^{j} f3^{F_STEPS} (depth {depth}): exact for "
+                    f"|x| >= {gap * M:.1e}"
+                )
             else:
                 use = method
                 pick = choose_abs(use, precision)
                 if pick is None and use == 'cheb':
                     use, pick = 'composite', choose_abs('composite', precision)
                 if pick is None:
-                    raise CompilationError(f"absolute value: precision {precision:g} is finer than the finest "
-                                           f"supported ({finest()[0]:.1e} of the domain).")
+                    raise CompilationError(
+                        f"absolute value: precision {precision:g} is finer than the finest "
+                        f"supported ({finest()[0]:.1e} of the domain)."
+                    )
                 p, err, depth = pick
                 if use == 'composite':
                     depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
@@ -216,8 +227,9 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
                     c = _cheb_abs(p, M) * scale
                     r = G.cheb(x, c, -M, M)
                     name = f"Chebyshev degree {p}"
-                notes.append(f"|x| on [-{M:.3g}, {M:.3g}] by {name} (depth {depth}): max error "
-                             f"{abs(scale) * err * M:.1e}")
+                notes.append(
+                    f"|x| on [-{M:.3g}, {M:.3g}] by {name} (depth {depth}): max error " f"{abs(scale) * err * M:.1e}"
+                )
         elif args:
             r = G.rebuild(op, [go(a) for a in args], attr)
         else:
