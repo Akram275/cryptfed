@@ -31,9 +31,11 @@ class BaseFHEManager(ABC):
         pass
 
     @abstractmethod
-    def decrypt(self, ciphertext_chunks: List[Any], length: int = 0) -> np.ndarray:
-        """Decrypts a list of ciphertexts and reconstructs the original vector."""
-        pass
+    def decrypt(self, ciphertext_chunks: List[Any], **kwargs: Any) -> List[np.ndarray]:
+        """Decrypts each ciphertext into a padded chunk (the caller joins them).
+
+        Threshold managers raise, since no single party holds the key.
+        """
 
     def encrypt_scalar(self, value: float, client_id: str) -> List[Any]:
         """Encrypt one number so that it acts on every slot of a vector.

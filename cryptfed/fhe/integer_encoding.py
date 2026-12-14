@@ -292,7 +292,7 @@ class ThresholdIntegerManager(IntegerEncodingMixin):
         """Fuse the key holders' partial decryptions and decode the fixed-point values."""
         return self._decode(self.cc.MultipartyDecryptFusion(decryption_shares))
 
-    def decrypt(self, ciphertext_chunks: List[Any], **kwargs):
+    def decrypt(self, ciphertext_chunks: List[Any], **kwargs: Any) -> List[np.ndarray]:
         raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")
 
     def decrypt_raw(self, ciphertext: Any):

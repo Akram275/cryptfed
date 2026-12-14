@@ -69,5 +69,5 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
         final_plaintext.SetLength(self.slot_count)
         return np.array(final_plaintext.GetRealPackedValue(), dtype=np.float64)
 
-    def decrypt(self, ciphertext_chunks: List[Any], length: int = 0) -> np.ndarray:
+    def decrypt(self, ciphertext_chunks: List[Any], **kwargs: Any) -> List[np.ndarray]:
         raise NotImplementedError("Single-party decryption is not supported in Threshold mode.")
