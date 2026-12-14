@@ -332,7 +332,7 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
     # Output size from the value ranges (one bit of slack for rounding).
     own = output_bounds(G, roots, value_bound, model_size)
     out_bits = 0
-    for i, (r, s) in enumerate(zip(roots, scales)):
+    for i, s in enumerate(scales):
         m = min(own[i], out_bounds[i]) if out_bounds is not None else own[i]
         if not math.isfinite(m):
             raise CompilationError("The rule's output is unbounded for inputs in [-value_bound, value_bound] "
@@ -343,7 +343,7 @@ def lower_integer(G, roots, *, mode: str, leaf_bits: int, precision_bits: int,
     # Ciphertext-product depth and noise bits along every path.
     depth, noise = [], []
     counts = dict(ctct=0, ptct=0, add=0, sums=0)
-    for kind, args, v, shape in ops:
+    for kind, args, v, _shape in ops:
         if kind == 'in':
             d, nb = 0, 0.0
         elif kind == 'mulc':
@@ -472,7 +472,7 @@ def execute_integer(plan: IntegerPlan, bindings: Dict[str, Any], cc: Any, slot_c
     stats = dict(ctct=0, ptct=0, sums=0, seconds=0.0)
     t0 = time.perf_counter()
     val = []
-    for kind, args, v, shape in plan.ops:
+    for kind, args, v, _shape in plan.ops:
         if kind == 'in':
             x = bindings[v]
             r = [getattr(c, 'data', c) for c in x] if isinstance(x, (list, tuple)) else getattr(x, 'data', x)

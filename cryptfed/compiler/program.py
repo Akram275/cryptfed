@@ -598,7 +598,7 @@ def integer_cost(plan: IntegerPlan, ring_dim: int, depth: int, model_size: int) 
     chunks = max(1, math.ceil(model_size / ring_dim))
     limbs = depth + 1
     total = 0.0
-    for kind, args, _, shape in plan.ops:
+    for kind, _args, _, shape in plan.ops:
         k = chunks if shape == 'vec' else 1
         if kind == 'mul':
             total += k * (op_cost('ctct', ring_dim, limbs) + op_cost('relin', ring_dim, limbs))
