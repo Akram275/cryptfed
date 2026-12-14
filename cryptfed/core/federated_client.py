@@ -85,6 +85,7 @@ class FederatedClient:
         self.y_train = y_train[:samples_to_keep]
 
         self.weight = len(self.x_train)
+        self.model_fn = model_fn
         self.model = model_fn()
         self.local_epochs = local_epochs
         self.local_lr = local_lr
@@ -444,23 +445,48 @@ class FederatedClient:
         self._rng.shuffle(y_shuffled)
         return y_shuffled
 
-    def execute_training_round(self, global_model_weights: List[np.ndarray]) -> Tuple[Any, float]:
-        """Train on the global model, apply the attack if any, and return
-        (encrypted update or payload, weight)."""
-        # State: IDLE -> RECEIVING_MODEL
-        if self.state_machine:
-            self.state_machine.transition_to(ClientState.RECEIVING_MODEL)
+    #: Attributes local training needs, copied to a worker process when the
+    #: session trains clients in parallel (see training_replica).
+    TRAINING_STATE = (
+        'client_id',
+        'model_fn',
+        'x_train',
+        'y_train',
+        'local_epochs',
+        'local_lr',
+        'verbose',
+        'byzantine',
+        'attack_type',
+        'attack_args',
+        'deterministic_seed',
+        'proximal_mu',
+        '_rng',
+    )
 
+    def training_replica(self) -> 'FederatedClient':
+        """A copy holding only what train_locally needs, without the model
+        (rebuilt with model_fn where the copy is used) or any key material.
+        The copy is pickled to a worker process when clients train in
+        parallel."""
+        replica = FederatedClient.__new__(FederatedClient)
+        replica.__dict__.update({k: getattr(self, k) for k in self.TRAINING_STATE})
+        replica.model = None
+        return replica
+
+    def train_locally(self, global_model_weights: List[np.ndarray]) -> Tuple[List[np.ndarray], float]:
+        """Local training on the global model, with the attacks that act on
+        training (label shuffling, gradient ascent). Returns (weights, seconds).
+
+        Runs in the client's process, or in a worker process on a
+        training_replica when the session trains clients in parallel.
+        """
+        if self.model is None:
+            self.model = self.model_fn()
         # Set deterministic training only if a seed is provided
         if self.deterministic_seed is not None:
             self.set_deterministic_training(self.deterministic_seed)
 
         self.model.set_weights(global_model_weights)
-
-        # State: RECEIVING_MODEL -> TRAINING (skip DECRYPTING for plaintext)
-        if self.state_machine:
-            self.state_machine.transition_to(ClientState.TRAINING)
-
         original_lr = self.model.optimizer.learning_rate.numpy()
         self.model.optimizer.learning_rate.assign(self.local_lr)
 
@@ -488,6 +514,33 @@ class FederatedClient:
         local_train_time = time.time() - start_time
 
         self.model.optimizer.learning_rate.assign(original_lr)
+        return self.model.get_weights(), local_train_time
+
+    def execute_training_round(
+        self,
+        global_model_weights: List[np.ndarray],
+        trained: Optional[Tuple[List[np.ndarray], float]] = None,
+    ) -> Tuple[Any, float]:
+        """Train on the global model, apply the attack if any, and return
+        (encrypted update or payload, weight).
+
+        trained: (weights, seconds) when the local training already ran in a
+        worker process (see train_locally); the client then only applies the
+        attacks on its update, computes its metrics and encrypts.
+        """
+        # State: IDLE -> RECEIVING_MODEL
+        if self.state_machine:
+            self.state_machine.transition_to(ClientState.RECEIVING_MODEL)
+
+        # State: RECEIVING_MODEL -> TRAINING (skip DECRYPTING for plaintext)
+        if self.state_machine:
+            self.state_machine.transition_to(ClientState.TRAINING)
+
+        if trained is None:
+            local_weights, local_train_time = self.train_locally(global_model_weights)
+        else:
+            local_weights, local_train_time = trained
+            self.model.set_weights(local_weights)  # the metrics evaluate the trained model
 
         # Prefer an explicit client-side benchmark manager if provided, otherwise fall back to the
         # encryption service's benchmark manager (used in FHE mode).
@@ -496,8 +549,6 @@ class FederatedClient:
             bm = getattr(self.encryption_service, 'benchmark_manager', None)
         if bm:
             bm.log_event(self.client_id, 'Local Train Time', local_train_time)
-
-        local_weights = self.model.get_weights()
 
         if self.byzantine and self.attack_type == "sign_flipping":
             local_weights = self._sign_flipping_attack(local_weights)
