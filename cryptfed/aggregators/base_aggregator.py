@@ -37,15 +37,17 @@ class BaseAggregator(ABC):
         return False
 
     @abstractmethod
-    def aggregate(self, updates: List[Any], weights: List[float], cc: Any = None, vec_len: int = 0) -> np.ndarray:
+    def aggregate(self, updates: List[Any], weights: List[float], **kwargs: Any) -> Any:
         """
         Aggregates a list of client updates using a unified interface.
 
         Args:
             updates (List[Any]): Client model vectors (encrypted or plaintext).
             weights (List[float]): Corresponding plaintext weights.
-            cc (Any, optional): The FHE CryptoContext, required by some aggregators.
-            vec_len (int, optional): The length of the model vector, required by some.
+            **kwargs: Passed by the server when available, as keywords:
+                cc (the FHE CryptoContext), vec_len (the length of the model
+                vector), client_ids and global_model. A rule reads the ones
+                it needs and ignores the others.
 
         Returns:
             The aggregated model vector (a ciphertext under FHE).
