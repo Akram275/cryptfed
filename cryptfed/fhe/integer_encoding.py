@@ -1,5 +1,6 @@
 """Fixed-point encoding and context parameters shared by the exact schemes
 (BFV/BGV, single-key and threshold)."""
+
 import logging
 import math
 import time
@@ -26,22 +27,27 @@ class IntegerEncodingMixin:
 
     SCHEME = 'bfv'
     IS_THRESHOLD = False
-    MAX_TOTAL_WEIGHT = 2 ** 11
-    DEFAULT_PLAINTEXT_MODULUS = 17180557313   # 34 bits, = 1 mod 2^17
+    MAX_TOTAL_WEIGHT = 2**11
+    DEFAULT_PLAINTEXT_MODULUS = 17180557313  # 34 bits, = 1 mod 2^17
     DEFAULT_SCALE_BITS = 16
 
     # ------------------------------------------------------------ parameters
     def _init_integer_params(self, mult_depth: int):
         self.mult_depth = mult_depth
         self.plaintext_modulus = self.DEFAULT_PLAINTEXT_MODULUS
-        self.quantization_scale = float(2 ** self.DEFAULT_SCALE_BITS)
+        self.quantization_scale = float(2**self.DEFAULT_SCALE_BITS)
         self.value_bound: Optional[float] = None
         self.needs_sum_keys = False
         self._ring_cache = {}
 
-    def configure_integer(self, mult_depth: int, plaintext_bits: Optional[int] = None,
-                          scale_bits: Optional[int] = None, value_bound: Optional[float] = None,
-                          sum_keys: bool = False):
+    def configure_integer(
+        self,
+        mult_depth: int,
+        plaintext_bits: Optional[int] = None,
+        scale_bits: Optional[int] = None,
+        value_bound: Optional[float] = None,
+        sum_keys: bool = False,
+    ):
         """Size the context for a compiled aggregation (before key generation).
 
         plaintext_bits: size of the plaintext modulus (a prime = 1 mod 2^17).
@@ -54,6 +60,7 @@ class IntegerEncodingMixin:
         if mult_depth < 1:
             raise ValueError("mult_depth must be at least 1.")
         from ..compiler.integer import plaintext_prime
+
         self.mult_depth = int(mult_depth)
         if plaintext_bits is not None:
             self.plaintext_modulus = plaintext_prime(int(plaintext_bits))
@@ -84,24 +91,29 @@ class IntegerEncodingMixin:
     def ring_dim_for(self, depth: int, plaintext_bits: int) -> int:
         """Ring dimension OpenFHE picks for this depth and plaintext modulus size."""
         from ..compiler.integer import plaintext_prime
+
         key = (max(1, int(depth)), int(plaintext_bits))
         if key not in self._ring_cache:
             params = self._integer_params(key[0], plaintext_prime(key[1]))
             try:
                 self._ring_cache[key] = GenCryptoContext(params).GetRingDimension()
             except RuntimeError as e:
-                raise ValueError(f"OpenFHE has no {self.SCHEME.upper()} parameters for depth {key[0]} and a "
-                                 f"{key[1]}-bit plaintext modulus: {str(e).split(':')[-1].strip()}") from e
+                raise ValueError(
+                    f"OpenFHE has no {self.SCHEME.upper()} parameters for depth {key[0]} and a "
+                    f"{key[1]}-bit plaintext modulus: {str(e).split(':')[-1].strip()}"
+                ) from e
         return self._ring_cache[key]
 
-    def verify_noise(self, plan: Any, depth: int, plaintext_bits: int, value_bound: float,
-                     chunks: int = 1, margin_bits: int = 4) -> bool:
+    def verify_noise(
+        self, plan: Any, depth: int, plaintext_bits: int, value_bound: float, chunks: int = 1, margin_bits: int = 4
+    ) -> bool:
         """Run a compiled integer plan once in a throwaway context with this
         manager's parameters (depth, plaintext modulus, threshold settings) and
         its own key, and check that it decrypts exactly with margin_bits of noise
         to spare (see cryptfed.compiler.integer.check_noise). Single-key, so it
         also works before the session's (threshold) keys exist."""
         from ..compiler.integer import check_noise, plaintext_prime
+
         try:
             cc = GenCryptoContext(self._integer_params(int(depth), plaintext_prime(int(plaintext_bits))))
         except RuntimeError:
@@ -136,7 +148,8 @@ class IntegerEncodingMixin:
         logging.getLogger(__name__).info(
             f"{'Threshold ' if self.IS_THRESHOLD else ''}{self.SCHEME.upper()} context generated. "
             f"Slot count: {self.slot_count}, depth {self.mult_depth}, plaintext modulus {p} "
-            f"({p.bit_length()} bits)")
+            f"({p.bit_length()} bits)"
+        )
         return self.cc
 
     # ------------------------------------------------------------ encoding
@@ -153,14 +166,20 @@ class IntegerEncodingMixin:
         largest = float(np.max(np.abs(chunk))) if chunk.size else 0.0
         if not np.isfinite(largest) or largest > self.max_abs_value:
             if self.value_bound is not None:
-                hint = ("the compiled aggregation was sized for this bound: raise it with "
-                        "@aggregation(value_bound=...), or aggregator_args={'value_bound': ...} for "
-                        "the built-in FedAvg, or clip the values")
+                hint = (
+                    "the compiled aggregation was sized for this bound: raise it with "
+                    "@aggregation(value_bound=...), or aggregator_args={'value_bound': ...} for "
+                    "the built-in FedAvg, or clip the values"
+                )
             else:
-                hint = (f"plaintext modulus {self.cc.GetPlaintextModulus()}, scale "
-                        f"{self.quantization_scale:g}: a weighted sum could wrap around mod p")
-            raise ValueError(f"Value {largest:.4g} is outside the exact range +-{self.max_abs_value:.4g} "
-                             f"of {type(self).__name__} ({hint}).")
+                hint = (
+                    f"plaintext modulus {self.cc.GetPlaintextModulus()}, scale "
+                    f"{self.quantization_scale:g}: a weighted sum could wrap around mod p"
+                )
+            raise ValueError(
+                f"Value {largest:.4g} is outside the exact range +-{self.max_abs_value:.4g} "
+                f"of {type(self).__name__} ({hint})."
+            )
         quantized = (chunk * self.quantization_scale).round().astype(np.int64).tolist()
         if len(quantized) < self.slot_count:
             quantized.extend([0] * (self.slot_count - len(quantized)))
@@ -179,8 +198,7 @@ class IntegerEncodingMixin:
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
         """Quantize each chunk to integers mod p and encrypt it under the public key."""
         key = self._encryption_key()
-        return [self.cc.Encrypt(key, self.cc.MakePackedPlaintext(self._quantize(chunk)))
-                for chunk in data_chunks]
+        return [self.cc.Encrypt(key, self.cc.MakePackedPlaintext(self._quantize(chunk))) for chunk in data_chunks]
 
     def encrypt_scalar(self, value: float, client_id: str) -> List[Any]:
         """Encrypt a scalar in every slot, so it multiplies a whole vector slot-wise."""
@@ -267,6 +285,7 @@ class ThresholdIntegerManager(IntegerEncodingMixin):
             shares = [cc.MultipartyDecryptLead([ct], parties[0].secretKey)[0]]
             shares += [cc.MultipartyDecryptMain([ct], kp.secretKey)[0] for kp in parties[1:]]
             return cc.MultipartyDecryptFusion(shares)
+
         return parties[-1].publicKey, decrypt
 
     def merge_decryption_shares(self, decryption_shares: List[Any]) -> np.ndarray:

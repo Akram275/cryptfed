@@ -4,6 +4,7 @@ A manager owns the OpenFHE crypto context, encrypts and decrypts model
 chunks, and (single-key mode) the key pair. The server picks the manager
 class from fhe_manager_registry with CrypTFed(fhe_scheme=...).
 """
+
 from .ckks_manager import CKKSManager
 from .bfv_manager import BFVManager
 from .bgv_manager import BGVManager
@@ -17,7 +18,6 @@ fhe_manager_registry = {
     "ckks": CKKSManager,
     "bfv": BFVManager,
     "bgv": BGVManager,
-
     # Threshold schemes: the secret key is shared among key-holding clients
     "threshold_bfv": ThresholdBFVManager,
     "threshold_bgv": ThresholdBGVManager,

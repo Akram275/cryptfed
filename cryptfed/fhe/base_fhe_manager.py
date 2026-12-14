@@ -1,8 +1,10 @@
 """Interface and shared helpers (chunking, key separation) of the FHE managers."""
+
 import copy
 from abc import ABC, abstractmethod
 from typing import List, Any
 import numpy as np
+
 
 class BaseFHEManager(ABC):
     """Abstract base class for all FHE managers.
@@ -11,6 +13,7 @@ class BaseFHEManager(ABC):
     chunks. The helpers here fix the chunk layout shared by every party and
     keep the secret key out of the server's copy (public_view).
     """
+
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):
         self.benchmark_manager = benchmark_manager
         self._public_context = None
@@ -61,8 +64,8 @@ class BaseFHEManager(ABC):
         size = self.chunk_size
         num_chunks = max(1, int(np.ceil(len(vector) / size)))
         padded = np.zeros(num_chunks * size, dtype=np.float64)
-        padded[:len(vector)] = vector
-        return [padded[i * size:(i + 1) * size] for i in range(num_chunks)]
+        padded[: len(vector)] = vector
+        return [padded[i * size : (i + 1) * size] for i in range(num_chunks)]
 
     def join_chunks(self, chunks: List[Any], length: int) -> np.ndarray:
         """Inverse of split_vector: concatenate decrypted chunks and drop the padding."""

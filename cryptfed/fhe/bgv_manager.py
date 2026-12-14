@@ -1,4 +1,5 @@
 """Single-key BGV manager (fixed-point encoding in integer_encoding)."""
+
 from typing import Any
 
 from .base_fhe_manager import BaseFHEManager
@@ -7,6 +8,7 @@ from .integer_encoding import SingleKeyIntegerManager
 
 class BGVManager(SingleKeyIntegerManager, BaseFHEManager):
     """Single-key BGV: exact integer arithmetic on fixed-point encoded vectors."""
+
     SCHEME = 'bgv'
 
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):

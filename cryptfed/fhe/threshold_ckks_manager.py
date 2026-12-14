@@ -1,4 +1,5 @@
 """Threshold CKKS manager (dealer-free multiparty keys, see ThresholdChannel)."""
+
 from .base_fhe_manager import BaseFHEManager
 from .ckks_params import CKKSParameters
 from typing import Any, List
@@ -6,6 +7,7 @@ import numpy as np
 from openfhe import GenCryptoContext, PKESchemeFeature
 import openfhe_numpy as onp
 import logging
+
 
 class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
     """Threshold CKKS: the server's manager holds the context and the joint
@@ -16,6 +18,7 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
     decryptions. threshold is the number of key shares involved (OpenFHE's
     noise estimates depend on it).
     """
+
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 3):
         super().__init__(security_level, benchmark_manager)
         self.cc = None
@@ -46,17 +49,17 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
 
         The manager never sees any secret key share.
         """
-        if not self.cc: raise RuntimeError("CryptoContext not generated.")
+        if not self.cc:
+            raise RuntimeError("CryptoContext not generated.")
         self.joint_public_key = joint_public_key
 
     def encrypt(self, data_chunks: List[np.ndarray], client_id: str) -> List[Any]:
         """Encrypt each chunk under the joint public key."""
-        if not self.joint_public_key: raise RuntimeError("Joint public key not generated.")
+        if not self.joint_public_key:
+            raise RuntimeError("Joint public key not generated.")
         encrypted_chunks = []
         for chunk in data_chunks:
-            encrypted_tensor = onp.array(
-                cc=self.cc, data=chunk, public_key=self.joint_public_key, fhe_type="C"
-            )
+            encrypted_tensor = onp.array(cc=self.cc, data=chunk, public_key=self.joint_public_key, fhe_type="C")
             encrypted_chunks.append(encrypted_tensor)
         return encrypted_chunks
 
