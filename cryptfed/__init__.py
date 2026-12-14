@@ -44,6 +44,7 @@ def configure_logging(level=logging.INFO):
 
 
 from .core.federated_client import FederatedClient
+from .core.client_pool import ClientPool
 from typing import List, Callable, Tuple, Dict, Any, Optional
 
 __all__ = [
@@ -93,6 +94,7 @@ class CrypTFed:
         decryption_threshold: Optional[int] = None,
         threshold_sharing: str = "shamir",
         seed: Optional[int] = None,
+        client_workers: int = 1,
     ):
         """
         Args:
@@ -143,6 +145,12 @@ class CrypTFed:
                 orchestrator is built. Either way the sampling no longer
                 depends on the clients, which reseed the global generators
                 when they train with deterministic_seed.
+            client_workers: Number of worker processes that train the
+                sampled clients in parallel (1: one after the other in this
+                process). Each worker keeps its clients' models and uses a
+                share of OMP_NUM_THREADS. Encryption, attacks on updates and
+                metrics stay in this process, and model_fn must be a
+                module-level function so that workers can rebuild the models.
         """
 
         self.model_fn = model_fn
@@ -151,6 +159,9 @@ class CrypTFed:
         self.x_test, self.y_test = test_data
         self.client_sampling_proportion = client_sampling_proportion
         self._rng = random.Random(random.getrandbits(64) if seed is None else seed)
+        if client_workers < 1:
+            raise ValueError("client_workers must be at least 1.")
+        self.client_workers = client_workers
 
         # Initialize protocol state machine (always enabled for proper protocol execution)
         self.protocol_coordinator = ProtocolCoordinator()
@@ -438,7 +449,10 @@ class CrypTFed:
         avg_clients_per_round = int(n_clients * self.client_sampling_proportion)
         total_steps = self.num_rounds * (avg_clients_per_round + 1)  # clients + aggregation
 
-        with tqdm(total=total_steps, desc="Federated Training", ncols=100) as pbar:
+        with contextlib.ExitStack() as stack, tqdm(total=total_steps, desc="Federated Training", ncols=100) as pbar:
+            pool = None
+            if self.client_workers > 1:
+                pool = stack.enter_context(ClientPool(self.clients, min(self.client_workers, n_clients)))
             for r in range(self.num_rounds):
                 round_num = r + 1
 
@@ -482,12 +496,17 @@ class CrypTFed:
 
                 client_payloads = []
 
+                # Local training, in the worker processes if any
+                trained = pool.train(participating_clients, plaintext_weights) if pool is not None else {}
+
                 # Capture and silence prints inside client training
                 for client_idx, client in enumerate(participating_clients, start=1):
                     # Cache previous weights to help in metrics calculation (e.g. L2 norm)
                     client._prev_global_weights = plaintext_weights
                     with contextlib.redirect_stdout(io.StringIO()):
-                        payload = client.execute_training_round(plaintext_weights)
+                        payload = client.execute_training_round(
+                            plaintext_weights, trained=trained.get(client.client_id)
+                        )
                     client_payloads.append(payload)
                     pbar.update(1)
                     pbar.set_postfix_str(
