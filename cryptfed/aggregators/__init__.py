@@ -27,7 +27,7 @@ try:
     from .secure_krum import SecureKrum
 except ImportError as e:
     warnings.warn(f"FHE aggregators are not available ({e}); only plaintext federated "
-                  "learning will work. Install openfhe and openfhe-numpy.")
+                  "learning will work. Install openfhe and openfhe-numpy.", stacklevel=2)
     FedAvg = None
     FedAvgMomentum = None
     SecureKrum = None
