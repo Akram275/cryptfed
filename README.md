@@ -287,9 +287,13 @@ simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
 
 ## Limitations
 
-- **Simulation only.** Clients, server and key holders run in one process,
-  one after the other, and network latency is not modelled. Timings measure
-  computation, not a deployment.
+- **Simulation only.** Clients, server and key holders run on one machine,
+  and network latency is not modelled. Timings measure computation, not a
+  deployment. Local training can run in worker processes
+  (`CrypTFed(client_workers=k)`, or `--client-workers k` in the examples),
+  which gives the same results as training one client after the other. The
+  speed-up depends on the model and on how busy the machine is (up to 4x for
+  LeNet-5 on an idle machine, 1.5x on a heavily loaded one).
 - **Keras models only.** Models are Keras models (TensorFlow 2.8+, or Keras 3
   on any backend).
 - **Declared bounds are trusted.** Comparisons and approximations are only
