@@ -226,8 +226,15 @@ def parse_args(description, configs, default_rounds):
         default=1,
         help='worker processes training the clients in parallel (CrypTFed client_workers)',
     )
+    p.add_argument(
+        '--fhe-device',
+        default='cpu',
+        help="'gpu' or 'gpu:<index>' evaluates compiled CKKS aggregations on a GPU (CrypTFed fhe_device, "
+        "docs/gpu.md); other configurations stay on the CPU",
+    )
     args = p.parse_args()
     SESSION_OPTIONS['client_workers'] = args.client_workers
+    SESSION_OPTIONS['fhe_device'] = args.fhe_device
     if args.list:
         print('\n'.join(configs))
         sys.exit(0)
@@ -240,6 +247,17 @@ def parse_args(description, configs, default_rounds):
     return args
 
 
+def _runs_on_gpu(kwargs):
+    """Whether a session can use fhe_device: a compiled aggregation under CKKS."""
+    compiled = 'custom_aggregation' in kwargs or kwargs.get('aggregator_name', 'auto') in (
+        'auto',
+        'fedavg',
+        'ckks_fedavg',
+        'fedavgm',
+    )
+    return kwargs.get('use_fhe', True) and 'ckks' in kwargs.get('fhe_scheme', 'ckks') and compiled
+
+
 def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None, **cryptfed_kwargs):
     """Run one federated session and write <out_dir>/<name>.json, plus the
     benchmark log as <name>.csv, <name>_summary.csv and <name>_rounds.csv.
@@ -250,6 +268,8 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
     start = time.time()
     cryptfed_kwargs.setdefault('seed', SEED)  # client sampling
     for key, value in SESSION_OPTIONS.items():
+        if key == 'fhe_device' and not _runs_on_gpu(cryptfed_kwargs):
+            continue
         cryptfed_kwargs.setdefault(key, value)
     orchestrator = CrypTFed(
         model_fn=model_fn, clients=clients, test_data=test_data, num_rounds=rounds, **cryptfed_kwargs
