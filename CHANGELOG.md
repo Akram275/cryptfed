@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Selection by score: `argmin`, `smallest` (selection weights with an explicit tolerance for near ties) and `select` (weighted mean of the selected models, divided after decryption), enough to write Krum and Multi-Krum. Networks on scalars are batched: independent networks of the same shape run as one network on packed ciphertexts (`pack`/`extract` IR nodes, one value per slot), and sums of their outputs are extracted once.
 - Benchmark tables and exports: `BenchmarkManager.summarize()` (statistics per metric, or per metric and client), `per_round()` (one row per round), `export_summary_csv`, `export_rounds_csv`, `export_all` (event log plus both tables, also written by `evaluate_and_export`) and `clear()`.
 
+- `cryptfed.compiler.rules`: weighted FedAvg as a standard compiled rule (`fedavg`, `fedavg_rule(value_bound, precision_bits)`), and the aggregator name `fedavg`.
+- `server.aggregate_and_update` accepts compiled aggregators.
+
+### Removed
+- `SecureCkksFedAvg` and `SecureIntegerFedAvg`: the names `ckks_fedavg`, `integer_fedavg` and `auto` (under FHE) now run the compiled FedAvg.
+
 ### Fixed
 - Registered custom metrics were never computed, and evaluating them reset the profile table: the orchestrator now evaluates `round_end` and `experiment_end` metrics.
 - Benchmark exports and plots create missing folders, return the path written, and plots return the figure when no `save_path` is given (they were closed unseen). Plots no longer change the global matplotlib style, the radar summary no longer has an empty frame, and the deprecated `boxplot(labels=)` is gone.
@@ -22,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Final Accuracy` is logged in percent, like `Model Accuracy`.
 
 ### Changed
+- The built-in FedAvg (`auto`, `fedavg`, `ckks_fedavg`, `integer_fedavg`) and FedAvgM are compiled rules: the context is sized for them (CKKS: depth 1 on the smallest secure ring instead of depth 2 on ring 32768), FedAvgM now works under BFV and BGV, and BFV/BGV accept model weights up to `value_bound` (8 by default, an aggregator argument) instead of 64.
 - Benchmark profiles match metrics by name and by a few name endings (`profiles_of`) instead of by any shared word, and filtered exports use the same rule. `CSV` timestamps are ISO 8601 and the column order is fixed. matplotlib and seaborn are imported only when a plot is drawn.
 - Threshold key holders keep their additive shares in `FederatedClient.key_shares` (`secret_key_share` remains for a key holder with a single share), or a Shamir share of the key after resharing (`shamir_point`), and `ThresholdChannel` raises `KeyHoldersUnavailable` (a `RuntimeError`) instead of `ValueError` when too few key holders take part.
 - Comparisons normalise wide or narrow domains by one product before the first polynomial step (every step then stays in the stable power basis on [-1, 1], instead of being forced into Chebyshev series), and refreshes go on the input of a polynomial step rather than on the several powers the step computes.
