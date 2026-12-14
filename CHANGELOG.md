@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SecureCkksFedAvg` and `SecureIntegerFedAvg`: the names `ckks_fedavg`, `integer_fedavg` and `auto` (under FHE) now run the compiled FedAvg.
 
 ### Fixed
+- Client sampling drew the same clients in every round after the first: clients with `deterministic_seed` reseed Python's global random state while training. The orchestrator now samples from its own generator (new `seed` argument), and the random-noise and label-shuffling attacks use a per-client generator.
 - Registered custom metrics were never computed, and evaluating them reset the profile table: the orchestrator now evaluates `round_end` and `experiment_end` metrics.
 - Benchmark exports and plots create missing folders, return the path written, and plots return the figure when no `save_path` is given (they were closed unseen). Plots no longer change the global matplotlib style, the radar summary no longer has an empty frame, and the deprecated `boxplot(labels=)` is gone.
 - `log_event` drops non-numeric values with a warning instead of raising inside the training loop, and a tag can no longer overwrite a core column.
