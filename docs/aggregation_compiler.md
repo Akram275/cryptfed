@@ -176,6 +176,33 @@ average behind the built-in names `fedavg`, `ckks_fedavg`, `integer_fedavg`
 and `fedavgm`, so the default aggregator gets a context sized for it like any
 custom rule.
 
+The module also builds three Byzantine-robust rules for encrypted updates.
+Each is a function returning an `@aggregation` rule, to pass as
+`custom_aggregation=` (they need threshold CKKS for their refreshes):
+
+- `bulyan_rule(f, value_bound, distance_bound, tolerance)`: Bulyan (El Mhamdi
+  et al., 2018). It selects the n - 2f models with the lowest Krum scores and
+  averages each coordinate's selected values without the f largest and f
+  smallest. Scores within `tolerance` of the cut share the selection, and the
+  result is divided by the number selected minus 2f after decryption, which
+  the key holders learn. It needs n >= 4f + 3.
+- `flame_rule(value_bound, norm_range, tolerance)`: FLAME (Nguyen et al.,
+  2022) without its noise. It admits the clients whose median cosine distance
+  to the others is within `tolerance` of the majority's, and clips the
+  admitted updates to the median norm.
+- `foolsgold_rule(value_bound, norm_range, similarity_floor)`: FoolsGold
+  (Fung et al., 2020) with a history of one round, the same as
+  `FoolsGold(memory_size=1)`.
+
+FLAME and FoolsGold need `1/||d||`, a Chebyshev interpolant on `norm_range`
+refined by as many Newton steps as needed for a relative error below 1e-4.
+`norm_range` therefore bounds every update's norm, as a declared domain does.
+
+`approx` keeps its polynomial as a Chebyshev series when high degree on a wide
+or off-centre domain makes its power-basis coefficients unreliable (for
+example degree 31 on [0.01, 9]). The other optimisations then leave it as one
+step.
+
 ## Declared bounds are not enforced yet
 
 Every polynomial approximation, and so every comparison, is only correct on

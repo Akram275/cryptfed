@@ -217,6 +217,7 @@ natural groups such as regions or hospitals).
 | `fools_gold` | Plaintext | Yes (sybils) | Similarity-based reweighting (Fung et al., 2020) |
 | `custom_aggregation=` | FHE (any scheme) or plaintext | Depends on the rule | Your own rule, compiled (see Custom Aggregations) |
 | `custom_aggregation=` with `median`, `trimmed_mean`, `argmin`/`select` | FHE (CKKS; threshold for deep rules) | Yes, within declared bounds | Coordinate-wise median and trimmed mean, Krum and Multi-Krum on encrypted updates ([examples/robust_aggregation.py](examples/robust_aggregation.py)) |
+| `custom_aggregation=bulyan_rule(...)`, `flame_rule(...)`, `foolsgold_rule(...)` | FHE (threshold CKKS) or plaintext | Yes, within declared bounds | Bulyan, FLAME (without its noise) and FoolsGold (one-round history) on encrypted updates, from `cryptfed.compiler.rules` |
 
 "Plaintext" aggregators run with `use_fhe=False`, or with `use_fhe=True` and
 `allow_individual_decryption=True` (see the Security Model).
