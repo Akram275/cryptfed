@@ -4,7 +4,7 @@ import functools
 import logging
 import math
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 
 from .base_aggregator import BaseAggregator
@@ -41,10 +41,12 @@ class CompiledAggregator(BaseAggregator):
                 "(from cryptfed.compiler import aggregation)."
             )
         self.rule = rule
-        self.setup_program = None
-        self.last_program = None
+        # CompiledAggregation objects: the one that sized the context and the
+        # one compiled for the last round.
+        self.setup_program: Any = None
+        self.last_program: Any = None
         self.last_stats: Dict[str, Any] = {}
-        self._warned = set()
+        self._warned: Set[str] = set()
         self.noise_budget: Optional[float] = None
 
     @property
@@ -95,6 +97,7 @@ class CompiledAggregator(BaseAggregator):
                 value_bound=self.rule.value_bound,
                 sum_keys=program.uses_slot_sums,
             )
+            assert program.plan is not None  # compiled for an integer scheme
             self.noise_budget = program.plan.noise_bits + margin - 1
             program.depth, program.ring_dim, program.plaintext_bits = depth, fhe_manager.ring_dim_for(depth, bits), bits
             program.notes.append(
