@@ -1,4 +1,5 @@
 """Server momentum (FedAvgM) shared by the aggregators that offer it."""
+
 from typing import Optional
 
 import numpy as np

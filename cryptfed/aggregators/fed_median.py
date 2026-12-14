@@ -1,9 +1,11 @@
 """Coordinate-wise median of plaintext updates."""
+
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import numpy as np
 import time
 import logging
+
 
 class FedMedian(BaseAggregator):
     """
@@ -14,6 +16,7 @@ class FedMedian(BaseAggregator):
     the rule with cryptfed.compiler.median (CKKS, threshold mode), which
     evaluates a sorting network on ciphertexts.
     """
+
     def __init__(self, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
 

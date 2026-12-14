@@ -1,4 +1,5 @@
 """Weighted FedAvg, compiled for the session's scheme."""
+
 from typing import Any, Optional
 
 from .compiled_aggregator import CompiledAggregator
@@ -21,7 +22,7 @@ class FedAvg(CompiledAggregator):
             fits, up to 16 bits).
     """
 
-    def __init__(self, value_bound: float = 8.0, precision_bits: Optional[int] = None,
-                 benchmark_manager: Any = None):
+    def __init__(self, value_bound: float = 8.0, precision_bits: Optional[int] = None, benchmark_manager: Any = None):
         from ..compiler.rules import fedavg_rule
+
         super().__init__(fedavg_rule(value_bound, precision_bits), benchmark_manager)

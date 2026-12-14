@@ -1,4 +1,5 @@
 """Krum on CKKS ciphertexts, decrypting only the pairwise distances."""
+
 from .base_aggregator import BaseAggregator
 from .krum import resolve_krum_f, krum_scores
 from typing import Any, Callable, List, Optional
@@ -29,6 +30,7 @@ class SecureKrum(BaseAggregator):
     CKKS only: squared distances at the BFV/BGV fixed-point scale overflow
     the 34-bit plaintext modulus.
     """
+
     supported_schemes = {"ckks", "threshold_ckks"}
     aggregates_whole_updates = True
 
@@ -40,8 +42,8 @@ class SecureKrum(BaseAggregator):
         """
         super().__init__(benchmark_manager)
         self.f = f
-        self.selected_client_idx = None   # position of the selected update in the round
-        self.selected_client_id = None    # its client id (when the server passes the ids)
+        self.selected_client_idx = None  # position of the selected update in the round
+        self.selected_client_id = None  # its client id (when the server passes the ids)
         self.last_distances: Optional[np.ndarray] = None
 
     @property
@@ -62,9 +64,15 @@ class SecureKrum(BaseAggregator):
             total = chunk_sum if total is None else cc.EvalAdd(total, chunk_sum)
         return total
 
-    def aggregate_updates(self, encrypted_updates: List[List[Any]], weights: List[float], cc: Any = None,
-                          slot_count: int = 0, decrypt_fn: Callable[[List[Any]], List[np.ndarray]] = None,
-                          **kwargs) -> List[Any]:
+    def aggregate_updates(
+        self,
+        encrypted_updates: List[List[Any]],
+        weights: List[float],
+        cc: Any = None,
+        slot_count: int = 0,
+        decrypt_fn: Callable[[List[Any]], List[np.ndarray]] = None,
+        **kwargs,
+    ) -> List[Any]:
         """
         Args:
             encrypted_updates: One list of ciphertext chunks per client.
@@ -84,17 +92,22 @@ class SecureKrum(BaseAggregator):
         if cc is None or not slot_count:
             raise ValueError("SecureKrum needs the CryptoContext and the slot count.")
         if decrypt_fn is None:
-            raise ValueError("SecureKrum needs decrypt_fn: the pairwise distances are decrypted by the "
-                             "decryption parties, never by the server.")
+            raise ValueError(
+                "SecureKrum needs decrypt_fn: the pairwise distances are decrypted by the "
+                "decryption parties, never by the server."
+            )
 
         n = len(encrypted_updates)
         f = resolve_krum_f(self.f, n)
-        logging.getLogger(__name__).info(f"Starting Secure Krum aggregation of {n} updates, tolerating {f} Byzantine clients...")
+        logging.getLogger(__name__).info(
+            f"Starting Secure Krum aggregation of {n} updates, tolerating {f} Byzantine clients..."
+        )
         start_time = time.time()
 
         pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
-        encrypted_distances = [self._squared_distance(encrypted_updates[i], encrypted_updates[j], cc, slot_count)
-                               for i, j in pairs]
+        encrypted_distances = [
+            self._squared_distance(encrypted_updates[i], encrypted_updates[j], cc, slot_count) for i, j in pairs
+        ]
         decrypted = decrypt_fn(encrypted_distances)
         distances = np.zeros((n, n))
         for (i, j), values in zip(pairs, decrypted):
@@ -111,14 +124,20 @@ class SecureKrum(BaseAggregator):
         duration = time.time() - start_time
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Secure Krum Aggregation Time', duration)
-            self.benchmark_manager.log_event('Server', 'Secure Krum Selected Client', selected_idx,
-                                             tags={'client_id': self.selected_client_id})
+            self.benchmark_manager.log_event(
+                'Server', 'Secure Krum Selected Client', selected_idx, tags={'client_id': self.selected_client_id}
+            )
 
-        logging.getLogger(__name__).info(f"Secure Krum aggregation finished in {duration:.4f}s. "
-                                         f"Selected update {selected_idx} (client {self.selected_client_id}).")
+        logging.getLogger(__name__).info(
+            f"Secure Krum aggregation finished in {duration:.4f}s. "
+            f"Selected update {selected_idx} (client {self.selected_client_id})."
+        )
         return encrypted_updates[selected_idx]
 
     def get_selected_client_info(self) -> dict:
         """Position and client id of the update selected in the last round."""
-        return {"selected_client_idx": self.selected_client_idx,
-                "selected_client_id": self.selected_client_id, "algorithm": "Secure Krum"}
+        return {
+            "selected_client_idx": self.selected_client_idx,
+            "selected_client_id": self.selected_client_id,
+            "algorithm": "Secure Krum",
+        }

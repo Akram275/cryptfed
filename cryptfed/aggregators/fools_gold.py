@@ -1,4 +1,5 @@
 """FoolsGold sybil defence on plaintext updates."""
+
 from .base_aggregator import BaseAggregator
 from typing import Any, Dict, List, Optional
 import numpy as np
@@ -29,8 +30,8 @@ class FoolsGold(BaseAggregator):
     Note: This requires plaintext updates, client identities and the global
     model each round, and keeps per-client state across rounds.
     """
-    def __init__(self, memory_size: Optional[int] = None, confidence: float = 1.0,
-                 benchmark_manager: Any = None):
+
+    def __init__(self, memory_size: Optional[int] = None, confidence: float = 1.0, benchmark_manager: Any = None):
         """
         Args:
             memory_size: Number of recent updates kept in each client's history.
@@ -91,8 +92,14 @@ class FoolsGold(BaseAggregator):
         alpha[np.isinf(alpha) & (alpha > 0)] = 1.0
         return np.clip(np.nan_to_num(alpha, neginf=0.0), 0.0, 1.0)
 
-    def aggregate(self, updates: List[np.ndarray], weights: List[float], client_ids: List[str] = None,
-                  global_model: np.ndarray = None, **kwargs) -> np.ndarray:
+    def aggregate(
+        self,
+        updates: List[np.ndarray],
+        weights: List[float],
+        client_ids: List[str] = None,
+        global_model: np.ndarray = None,
+        **kwargs,
+    ) -> np.ndarray:
         """Update each client's history, compute the alphas and return the new
         global model; needs client_ids and global_model."""
         if not updates:

@@ -1,4 +1,5 @@
 """Bridge between a compiled custom aggregation (cryptfed.compiler) and the server."""
+
 import functools
 import logging
 import math
@@ -19,6 +20,7 @@ class CompiledAggregator(BaseAggregator):
     compiled again with that round's plaintext values (sample counts, plaintext
     metrics), within the context, and executed.
     """
+
     supported_schemes = {"ckks", "threshold_ckks", "bfv", "threshold_bfv", "bgv", "threshold_bgv"}
     #: Plaintext-modulus bits reserved at setup (BFV/BGV), so that rounds whose
     #: sample counts and plaintext metrics differ from the setup's still fit:
@@ -32,9 +34,12 @@ class CompiledAggregator(BaseAggregator):
     def __init__(self, rule: Any, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
         from ..compiler import Aggregation
+
         if not isinstance(rule, Aggregation):
-            raise TypeError("custom_aggregation must be a function decorated with @aggregation "
-                            "(from cryptfed.compiler import aggregation).")
+            raise TypeError(
+                "custom_aggregation must be a function decorated with @aggregation "
+                "(from cryptfed.compiler import aggregation)."
+            )
         self.rule = rule
         self.setup_program = None
         self.last_program = None
@@ -63,30 +68,48 @@ class CompiledAggregator(BaseAggregator):
         """
         from ..compiler import CompilationError, compile_aggregation
         from ..compiler.integer import MAX_T_BITS
+
         if fhe_manager is None:
             # (in plaintext the depth does not matter: refreshes are free)
             program = compile_aggregation(self.rule, num_clients, model_size, weights=weights, refresh=True)
         elif hasattr(fhe_manager, 'configure_integer'):
             scheme = fhe_manager.SCHEME
-            compile_setup = functools.partial(compile_aggregation, self.rule, num_clients, model_size,
-                                              scheme=scheme, weights=weights,
-                                              ring_for_depth=fhe_manager.ring_dim_for)
+            compile_setup = functools.partial(
+                compile_aggregation,
+                self.rule,
+                num_clients,
+                model_size,
+                scheme=scheme,
+                weights=weights,
+                ring_for_depth=fhe_manager.ring_dim_for,
+            )
             try:
                 program = compile_setup(max_plaintext_bits=MAX_T_BITS[scheme] - self.PLAINTEXT_MARGIN_BITS)
             except CompilationError:
                 program = compile_setup()
             depth, bits, margin = self._verified_integer_context(program, model_size, fhe_manager)
-            fhe_manager.configure_integer(depth, plaintext_bits=bits, scale_bits=program.precision_bits,
-                                          value_bound=self.rule.value_bound, sum_keys=program.uses_slot_sums)
+            fhe_manager.configure_integer(
+                depth,
+                plaintext_bits=bits,
+                scale_bits=program.precision_bits,
+                value_bound=self.rule.value_bound,
+                sum_keys=program.uses_slot_sums,
+            )
             self.noise_budget = program.plan.noise_bits + margin - 1
             program.depth, program.ring_dim, program.plaintext_bits = depth, fhe_manager.ring_dim_for(depth, bits), bits
-            program.notes.append(f"depth {depth} verified on a test context: exact with {margin} bits of "
-                                 f"noise to spare")
+            program.notes.append(
+                f"depth {depth} verified on a test context: exact with {margin} bits of " f"noise to spare"
+            )
         else:
             fhe_manager.configure_ckks(mult_depth=1, ring_dim=None)
-            program = compile_aggregation(self.rule, num_clients, model_size, weights=weights,
-                                          ring_for_depth=fhe_manager.ring_dim_for_depth,
-                                          refresh=self._can_refresh(fhe_manager))
+            program = compile_aggregation(
+                self.rule,
+                num_clients,
+                model_size,
+                weights=weights,
+                ring_for_depth=fhe_manager.ring_dim_for_depth,
+                refresh=self._can_refresh(fhe_manager),
+            )
             fhe_manager.configure_ckks(mult_depth=max(1, program.context_depth), ring_dim=None)
         self.setup_program = program
         logging.getLogger(__name__).info("Compiled custom aggregation:\n" + program.explain())
@@ -102,6 +125,7 @@ class CompiledAggregator(BaseAggregator):
         Returns the number of partial shares per refresh (it sets a refresh's
         cost), else False."""
         from ..fhe.threshold_ckks_manager import ThresholdCKKSManager
+
         if not isinstance(fhe_manager, ThresholdCKKSManager):
             return False
         shares = getattr(fhe_manager, 'decryption_shares', None) or getattr(fhe_manager, 'threshold', 3)
@@ -117,6 +141,7 @@ class CompiledAggregator(BaseAggregator):
         of the search."""
         from ..compiler import CompilationError
         from ..compiler.integer import MAX_T_BITS
+
         scheme, plan = fhe_manager.SCHEME, program.plan
         sums = any(op[0] == 'sum' for op in plan.ops)
         # Spare plaintext bits for later rounds, as many as OpenFHE accepts.
@@ -133,20 +158,30 @@ class CompiledAggregator(BaseAggregator):
                 # The test runs at most 2 chunks; a slot sum over K chunks adds
                 # them first, log2(K) more bits of noise.
                 margin = self.NOISE_MARGIN_BITS + (math.ceil(math.log2(chunks)) - 1 if sums and chunks > 2 else 0)
-                if fhe_manager.verify_noise(plan, depth, bits, self.rule.value_bound,
-                                            chunks=min(chunks, 2), margin_bits=margin):
+                if fhe_manager.verify_noise(
+                    plan, depth, bits, self.rule.value_bound, chunks=min(chunks, 2), margin_bits=margin
+                ):
                     return depth, bits, margin
             if bits > program.plaintext_bits:
-                bits -= 1       # e.g. threshold BGV accepts fewer bits at a given depth
+                bits -= 1  # e.g. threshold BGV accepts fewer bits at a given depth
                 continue
             raise CompilationError(
                 f"No {scheme.upper()} context up to depth {last} decrypts '{self.rule.name}' exactly "
-                f"(plaintext modulus {bits} bits). Lower value_bound or precision_bits, or use CKKS.")
+                f"(plaintext modulus {bits} bits). Lower value_bound or precision_bits, or use CKKS."
+            )
 
     # ------------------------------------------------------------ rounds
-    def run_round(self, models: List[Any], weights: List[float], client_ids: List[str],
-                  metrics: List[Dict[str, Any]], global_model: Any, model_size: int,
-                  fhe_manager: Any = None, refresh: Any = None):
+    def run_round(
+        self,
+        models: List[Any],
+        weights: List[float],
+        client_ids: List[str],
+        metrics: List[Dict[str, Any]],
+        global_model: Any,
+        model_size: int,
+        fhe_manager: Any = None,
+        refresh: Any = None,
+    ):
         """Compile for this round and evaluate.
 
         models: per client, a list of ciphertext chunks (FHE) or a flat vector.
@@ -161,24 +196,47 @@ class CompiledAggregator(BaseAggregator):
             with the key holders, see ThresholdChannel.refresh).
         """
         from ..compiler import compile_aggregation
+
         plain_values = [{k: float(v) for k, v in m.items() if self.metrics.get(k) == 'plain'} for m in metrics]
         start = time.time()
         if fhe_manager is not None and hasattr(fhe_manager, 'configure_integer'):
             program = compile_aggregation(
-                self.rule, len(models), model_size, scheme=fhe_manager.SCHEME, weights=weights,
-                client_ids=client_ids, metric_values=plain_values, context_depth=fhe_manager.mult_depth,
-                ring_dim=fhe_manager.cc.GetRingDimension(), plaintext_bits=fhe_manager.plaintext_bits,
-                precision_bits=fhe_manager.scale_bits, noise_budget_bits=self.noise_budget,
-                pipeline=self.setup_program.pipeline if self.setup_program is not None else None)
+                self.rule,
+                len(models),
+                model_size,
+                scheme=fhe_manager.SCHEME,
+                weights=weights,
+                client_ids=client_ids,
+                metric_values=plain_values,
+                context_depth=fhe_manager.mult_depth,
+                ring_dim=fhe_manager.cc.GetRingDimension(),
+                plaintext_bits=fhe_manager.plaintext_bits,
+                precision_bits=fhe_manager.scale_bits,
+                noise_budget_bits=self.noise_budget,
+                pipeline=self.setup_program.pipeline if self.setup_program is not None else None,
+            )
         elif fhe_manager is not None:
             program = compile_aggregation(
-                self.rule, len(models), model_size, weights=weights, client_ids=client_ids,
-                metric_values=plain_values, context_depth=fhe_manager.mult_depth,
+                self.rule,
+                len(models),
+                model_size,
+                weights=weights,
+                client_ids=client_ids,
+                metric_values=plain_values,
+                context_depth=fhe_manager.mult_depth,
                 ring_dim=fhe_manager.cc.GetRingDimension(),
-                refresh=refresh is not None and self._can_refresh(fhe_manager))
+                refresh=refresh is not None and self._can_refresh(fhe_manager),
+            )
         else:
-            program = compile_aggregation(self.rule, len(models), model_size, weights=weights,
-                                          client_ids=client_ids, metric_values=plain_values, refresh=True)
+            program = compile_aggregation(
+                self.rule,
+                len(models),
+                model_size,
+                weights=weights,
+                client_ids=client_ids,
+                metric_values=plain_values,
+                refresh=True,
+            )
         compile_time = time.time() - start
         self.last_program = program
         for note in program.notes:
@@ -198,14 +256,16 @@ class CompiledAggregator(BaseAggregator):
 
         start = time.time()
         if fhe_manager is not None:
-            model, divisor, stats = program.run_encrypted(fhe_manager.cc, fhe_manager.slot_count, bindings,
-                                                          refresh=refresh)
+            model, divisor, stats = program.run_encrypted(
+                fhe_manager.cc, fhe_manager.slot_count, bindings, refresh=refresh
+            )
         else:
             model, divisor = program.run_plain(bindings)
             stats = {}
         eval_time = time.time() - start
-        self.last_stats = dict(stats, compile_seconds=compile_time, eval_seconds=eval_time,
-                               depth=program.depth, pipeline=program.pipeline)
+        self.last_stats = dict(
+            stats, compile_seconds=compile_time, eval_seconds=eval_time, depth=program.depth, pipeline=program.pipeline
+        )
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Aggregation Compile Time', compile_time)
             self.benchmark_manager.log_event('Server', 'Compiled Aggregation Time', eval_time)

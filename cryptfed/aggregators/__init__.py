@@ -7,6 +7,7 @@ secure rules aggregate ciphertexts. Rules written with
 cryptfed.compiler.aggregation are not listed here: they are passed as
 custom_aggregation and compiled by CompiledAggregator.
 """
+
 import warnings
 
 # Plaintext aggregators (always available)
@@ -26,8 +27,11 @@ try:
     from .fed_avg_momentum import FedAvgMomentum
     from .secure_krum import SecureKrum
 except ImportError as e:
-    warnings.warn(f"FHE aggregators are not available ({e}); only plaintext federated "
-                  "learning will work. Install openfhe and openfhe-numpy.", stacklevel=2)
+    warnings.warn(
+        f"FHE aggregators are not available ({e}); only plaintext federated "
+        "learning will work. Install openfhe and openfhe-numpy.",
+        stacklevel=2,
+    )
     FedAvg = None
     FedAvgMomentum = None
     SecureKrum = None
@@ -48,12 +52,14 @@ aggregator_registry = {
 
 # Aggregators that work on ciphertexts
 if FHE_AVAILABLE:
-    aggregator_registry.update({
-        # Weighted FedAvg, compiled for the scheme (the scheme-specific names
-        # are kept for compatibility).
-        "fedavg": FedAvg,
-        "ckks_fedavg": FedAvg,
-        "integer_fedavg": FedAvg,
-        "fedavgm": FedAvgMomentum,
-        "secure_krum": SecureKrum,
-    })
+    aggregator_registry.update(
+        {
+            # Weighted FedAvg, compiled for the scheme (the scheme-specific names
+            # are kept for compatibility).
+            "fedavg": FedAvg,
+            "ckks_fedavg": FedAvg,
+            "integer_fedavg": FedAvg,
+            "fedavgm": FedAvgMomentum,
+            "secure_krum": SecureKrum,
+        }
+    )

@@ -1,4 +1,5 @@
 """FLAME backdoor defence on plaintext updates."""
+
 from .base_aggregator import BaseAggregator
 from typing import Any, List, Optional
 import numpy as np
@@ -27,8 +28,14 @@ class FlameByzantine(BaseAggregator):
 
     Note: This requires plaintext updates and the round's global model.
     """
-    def __init__(self, noise_lambda: float = 0.001, min_cluster_fraction: float = 0.5,
-                 seed: Optional[int] = None, benchmark_manager: Any = None):
+
+    def __init__(
+        self,
+        noise_lambda: float = 0.001,
+        min_cluster_fraction: float = 0.5,
+        seed: Optional[int] = None,
+        benchmark_manager: Any = None,
+    ):
         """
         Args:
             noise_lambda: Noise level relative to the clipping bound.
@@ -60,9 +67,11 @@ class FlameByzantine(BaseAggregator):
         if n < 3:
             return list(range(n))
         from sklearn.cluster import HDBSCAN
+
         min_cluster_size = int(np.floor(n * self.min_cluster_fraction)) + 1
-        labels = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=1, metric="precomputed",
-                         allow_single_cluster=True).fit_predict(self._cosine_distances(deltas))
+        labels = HDBSCAN(
+            min_cluster_size=min_cluster_size, min_samples=1, metric="precomputed", allow_single_cluster=True
+        ).fit_predict(self._cosine_distances(deltas))
         clustered = labels[labels >= 0]
         if clustered.size == 0:
             logging.getLogger(__name__).warning("FLAME found no majority cluster; admitting every update.")
@@ -70,8 +79,9 @@ class FlameByzantine(BaseAggregator):
         majority = np.bincount(clustered).argmax()
         return [i for i in range(n) if labels[i] == majority]
 
-    def aggregate(self, updates: List[np.ndarray], weights: List[float], global_model: np.ndarray = None,
-                  **kwargs) -> np.ndarray:
+    def aggregate(
+        self, updates: List[np.ndarray], weights: List[float], global_model: np.ndarray = None, **kwargs
+    ) -> np.ndarray:
         """Filter, clip, average and noise the updates (steps 1-4 above); needs global_model."""
         if not updates:
             raise ValueError("Cannot aggregate an empty list of updates.")
@@ -93,7 +103,8 @@ class FlameByzantine(BaseAggregator):
         new_global_model = global_model + clipped.mean(axis=0)
         if self.noise_lambda > 0:
             new_global_model = new_global_model + self.rng.normal(
-                0.0, self.noise_lambda * clipping_bound, size=new_global_model.shape)
+                0.0, self.noise_lambda * clipping_bound, size=new_global_model.shape
+            )
 
         self.last_admitted, self.last_clipping_bound = admitted, clipping_bound
 
@@ -104,5 +115,6 @@ class FlameByzantine(BaseAggregator):
             self.benchmark_manager.log_event('Server', 'FLAME Clipping Bound', clipping_bound)
 
         logging.getLogger(__name__).info(
-            f"FLAME aggregation finished in {duration:.4f}s. Admitted {len(admitted)}/{len(updates)} updates.")
+            f"FLAME aggregation finished in {duration:.4f}s. Admitted {len(admitted)}/{len(updates)} updates."
+        )
         return new_global_model

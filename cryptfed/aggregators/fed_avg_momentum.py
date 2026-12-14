@@ -1,4 +1,5 @@
 """FedAvg with server momentum (FedAvgM) on top of compiled FedAvg."""
+
 from typing import Any, Optional
 
 import numpy as np
@@ -19,8 +20,13 @@ class FedAvgMomentum(FedAvg):
     Data Distribution for Federated Visual Classification" (2019).
     """
 
-    def __init__(self, mu: float = 0.9, value_bound: float = 8.0, precision_bits: Optional[int] = None,
-                 benchmark_manager: Any = None):
+    def __init__(
+        self,
+        mu: float = 0.9,
+        value_bound: float = 8.0,
+        precision_bits: Optional[int] = None,
+        benchmark_manager: Any = None,
+    ):
         super().__init__(value_bound, precision_bits, benchmark_manager)
         self.mu = mu
         self.momentum = ServerMomentum(mu)

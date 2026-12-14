@@ -1,4 +1,5 @@
 """FedProx: proximal local training, averaged by the server."""
+
 from .base_aggregator import BaseAggregator
 from .server_momentum import ServerMomentum
 from typing import List, Any
@@ -23,6 +24,7 @@ class FedProx(BaseAggregator):
     global model (passed by the orchestrator) because momentum acts on the
     model updates.
     """
+
     def __init__(self, mu: float = 0.01, momentum: float = 0.0, benchmark_manager: Any = None):
         """
         Args:
@@ -49,15 +51,18 @@ class FedProx(BaseAggregator):
         # and then fail on ciphertexts under FHE.
         return True
 
-    def aggregate(self, updates: List[np.ndarray], weights: List[float], global_model: np.ndarray = None,
-                  **kwargs) -> np.ndarray:
+    def aggregate(
+        self, updates: List[np.ndarray], weights: List[float], global_model: np.ndarray = None, **kwargs
+    ) -> np.ndarray:
         """
         Performs FedProx aggregation with optional server-side momentum.
         """
         if not updates:
             raise ValueError("Cannot aggregate an empty list of updates.")
 
-        logging.getLogger(__name__).info(f"Starting FedProx aggregation of {len(updates)} updates (momentum={self.momentum})...")
+        logging.getLogger(__name__).info(
+            f"Starting FedProx aggregation of {len(updates)} updates (momentum={self.momentum})..."
+        )
         start_time = time.time()
 
         # Weighted average of updates

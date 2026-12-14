@@ -1,9 +1,11 @@
 """Coordinate-wise trimmed mean of plaintext updates."""
+
 from .base_aggregator import BaseAggregator
 from typing import List, Any
 import numpy as np
 import time
 import logging
+
 
 class FedTrimmedMean(BaseAggregator):
     """
@@ -14,6 +16,7 @@ class FedTrimmedMean(BaseAggregator):
     This rule needs every update in the clear. For an encrypted version, write
     the rule with cryptfed.compiler.trimmed_mean (CKKS, threshold mode).
     """
+
     def __init__(self, beta: int = 1, benchmark_manager: Any = None):
         super().__init__(benchmark_manager)
         if beta < 0:
@@ -33,14 +36,16 @@ class FedTrimmedMean(BaseAggregator):
         if 2 * self.beta >= len(updates):
             raise ValueError("Cannot trim all clients; 2 * beta must be less than the number of clients.")
 
-        logging.getLogger(__name__).info(f"Starting trimmed mean aggregation of {len(updates)} updates, trimming {self.beta} outliers...")
+        logging.getLogger(__name__).info(
+            f"Starting trimmed mean aggregation of {len(updates)} updates, trimming {self.beta} outliers..."
+        )
         start_time = time.time()
 
         stacked_updates = np.vstack(updates)
         sorted_updates = np.sort(stacked_updates, axis=0)
 
         if self.beta > 0:
-            trimmed_updates = sorted_updates[self.beta:-self.beta, :]
+            trimmed_updates = sorted_updates[self.beta : -self.beta, :]
         else:
             trimmed_updates = sorted_updates
 

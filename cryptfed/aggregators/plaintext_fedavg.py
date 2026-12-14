@@ -1,8 +1,10 @@
 """Weighted federated averaging on plaintext updates (the no-FHE baseline)."""
+
 from .base_aggregator import BaseAggregator
 from typing import List
 import numpy as np
 import time
+
 
 class PlaintextFedAvg(BaseAggregator):
     """
@@ -11,6 +13,7 @@ class PlaintextFedAvg(BaseAggregator):
     This aggregator performs a weighted average directly on unencrypted NumPy arrays.
     It serves as a performance baseline to measure the overhead of FHE.
     """
+
     @property
     def requires_plaintext_updates(self) -> bool:
         return True

@@ -1,7 +1,9 @@
 """Interface shared by every aggregation rule."""
+
 from abc import ABC, abstractmethod
 from typing import List, Any
 import numpy as np
+
 
 class BaseAggregator(ABC):
     """Abstract base class for all aggregation strategies.
@@ -12,6 +14,7 @@ class BaseAggregator(ABC):
     (applied to the decrypted aggregate, e.g. momentum) and
     supported_schemes (FHE schemes the rule accepts).
     """
+
     def __init__(self, benchmark_manager: Any = None):
         self.benchmark_manager = benchmark_manager
 

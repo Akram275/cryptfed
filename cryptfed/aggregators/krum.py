@@ -1,4 +1,5 @@
 """Krum on plaintext updates, and the scoring helpers shared with Multi-Krum and SecureKrum."""
+
 from .base_aggregator import BaseAggregator
 from typing import List, Any, Optional
 import numpy as np
@@ -28,7 +29,7 @@ def krum_scores(squared_distances: np.ndarray, f: int) -> np.ndarray:
     n = len(squared_distances)
     d = np.array(squared_distances, dtype=np.float64)
     np.fill_diagonal(d, np.inf)
-    return np.sort(d, axis=1)[:, :n - f - 2].sum(axis=1)
+    return np.sort(d, axis=1)[:, : n - f - 2].sum(axis=1)
 
 
 def pairwise_squared_distances(updates: List[np.ndarray]) -> np.ndarray:
@@ -37,19 +38,21 @@ def pairwise_squared_distances(updates: List[np.ndarray]) -> np.ndarray:
     sq = np.sum(x * x, axis=1)
     return np.maximum(sq[:, None] + sq[None, :] - 2.0 * x @ x.T, 0.0)
 
+
 class Krum(BaseAggregator):
     """
     Krum, robust to up to f Byzantine clients: the new global model is the
     single update whose n - f - 2 nearest neighbours are closest (smallest
     sum of squared distances). Weights are ignored.
-    
+
     Reference: "Machine Learning with Adversaries: Byzantine Tolerant Gradient Descent"
     by Blanchard et al. (2017)
-    
+
     This rule needs every update in the clear. SecureKrum decrypts only the
     pairwise distances, and the compiler's argmin/select run Krum entirely on
     ciphertexts (threshold CKKS).
     """
+
     def __init__(self, f: Optional[int] = None, benchmark_manager: Any = None):
         """
         Args:
@@ -70,11 +73,13 @@ class Krum(BaseAggregator):
         """
         if not updates:
             raise ValueError("Cannot aggregate an empty list of updates.")
-        
+
         n = len(updates)
         f = resolve_krum_f(self.f, n)
 
-        logging.getLogger(__name__).info(f"Starting Krum aggregation of {n} updates, tolerating {f} Byzantine clients...")
+        logging.getLogger(__name__).info(
+            f"Starting Krum aggregation of {n} updates, tolerating {f} Byzantine clients..."
+        )
         start_time = time.time()
 
         scores = krum_scores(pairwise_squared_distances(updates), f)
@@ -90,9 +95,12 @@ class Krum(BaseAggregator):
 
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Krum Aggregation Time', duration)
-            self.benchmark_manager.log_event('Server', 'Krum Selected Client', selected_idx,
-                                             tags={'client_id': self.selected_client_id})
+            self.benchmark_manager.log_event(
+                'Server', 'Krum Selected Client', selected_idx, tags={'client_id': self.selected_client_id}
+            )
 
-        logging.getLogger(__name__).info(f"Krum aggregation finished in {duration:.4f}s. "
-                                         f"Selected update {selected_idx} (client {self.selected_client_id}).")
+        logging.getLogger(__name__).info(
+            f"Krum aggregation finished in {duration:.4f}s. "
+            f"Selected update {selected_idx} (client {self.selected_client_id})."
+        )
         return new_global_model
