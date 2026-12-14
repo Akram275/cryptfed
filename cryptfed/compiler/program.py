@@ -517,9 +517,9 @@ def compile_aggregation(
         prefix = f'cmp[{method}] ' if method else ''
         for name, r, info in _candidates(G, lowered):
             candidates.append((prefix + name, r, info, unstable, cmp_notes))
-    cache = {}
+    cache: Dict[int, Any] = {}
 
-    def bounds(roots=None):
+    def node_bounds(roots=None):
         # A node's range does not depend on the candidate: compute them once
         # (and for the nodes a refresh placement adds, when first needed).
         if not cache:
@@ -539,7 +539,7 @@ def compile_aggregation(
 
         def consider(name, r, info, unsafe, cmp_notes, ctx=None):
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, lambda: bounds(r))))
+            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, lambda: node_bounds(r))))
             C = max(D + spare, ctx or 0)
             feasible = not unsafe and C <= limit
             try:
