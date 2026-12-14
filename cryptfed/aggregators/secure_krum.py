@@ -42,8 +42,8 @@ class SecureKrum(BaseAggregator):
         """
         super().__init__(benchmark_manager)
         self.f = f
-        self.selected_client_idx = None  # position of the selected update in the round
-        self.selected_client_id = None  # its client id (when the server passes the ids)
+        self.selected_client_idx: Optional[int] = None  # position of the selected update in the round
+        self.selected_client_id: Any = None  # its client id (when the server passes the ids)
         self.last_distances: Optional[np.ndarray] = None
 
     @property

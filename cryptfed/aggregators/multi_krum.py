@@ -30,7 +30,7 @@ class MultiKrum(BaseAggregator):
         super().__init__(benchmark_manager)
         self.f = f
         self.m = m
-        self.selected_client_ids = None  # client ids of the last averaged updates
+        self.selected_client_ids: Optional[List[Any]] = None  # client ids of the last averaged updates
 
     @property
     def requires_plaintext_updates(self) -> bool:
