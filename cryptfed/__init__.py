@@ -9,6 +9,7 @@ cryptfed.compiler.aggregation and compiled for the chosen FHE scheme.
     orchestrator = CrypTFed(model_fn, clients, (x_test, y_test), fhe_scheme="ckks")
     model = orchestrator.run()
 """
+
 __version__ = "0.2.0"
 
 import numpy as np
@@ -20,27 +21,28 @@ import logging
 import random
 from .core.federated_server import FederatedServer
 from .core.protocol_state import (
-    ProtocolCoordinator, 
-    OrchestratorState, 
+    ProtocolCoordinator,
+    OrchestratorState,
     ClientState,
-    StateTransitionError, 
-    ProtocolViolationError
+    StateTransitionError,
+    ProtocolViolationError,
 )
+
 
 def configure_logging(level=logging.INFO):
     """Configure logging for the CrypTFed package.
-    
+
     Args:
         level: The logging level to set. Can be logging.DEBUG, logging.INFO,
               logging.WARNING, logging.ERROR, or logging.CRITICAL
     """
     logging.basicConfig(
-        level=level,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
+        level=level, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
     )
     # Set CrypTFed logger level
     logging.getLogger('cryptfed').setLevel(level)
+
+
 from .core.federated_client import FederatedClient
 from typing import List, Callable, Tuple, Dict, Any
 
@@ -54,6 +56,7 @@ __all__ = [
     "ProtocolViolationError",
     "configure_logging",
 ]
+
 
 class CrypTFed:
     """
@@ -69,23 +72,28 @@ class CrypTFed:
     The protocol state machine is always enabled: it checks the order of
     protocol steps at runtime and records an audit trail.
     """
-    def __init__(self,
-                 model_fn: Callable,
-                 clients: List[FederatedClient],
-                 test_data: Tuple[np.ndarray, np.ndarray],
-                 crypto_setting: str = "single_key",
-                 threshold_parties: int = 3,
-                 aggregator_name: str = "auto", aggregator_args: Dict = None,
-                 use_fhe: bool = True, fhe_scheme: str = "ckks",
-                 num_rounds: int = 3,
-                 client_sampling_proportion: float = 1.0,
-                 enable_benchmarking: bool = True,
-                 benchmark_manager: object = None,
-                 allow_individual_decryption: bool = False,
-                 custom_aggregation: Any = None,
-                 decryption_threshold: int = None,
-                 threshold_sharing: str = "shamir",
-                 seed: int = None):
+
+    def __init__(
+        self,
+        model_fn: Callable,
+        clients: List[FederatedClient],
+        test_data: Tuple[np.ndarray, np.ndarray],
+        crypto_setting: str = "single_key",
+        threshold_parties: int = 3,
+        aggregator_name: str = "auto",
+        aggregator_args: Dict = None,
+        use_fhe: bool = True,
+        fhe_scheme: str = "ckks",
+        num_rounds: int = 3,
+        client_sampling_proportion: float = 1.0,
+        enable_benchmarking: bool = True,
+        benchmark_manager: object = None,
+        allow_individual_decryption: bool = False,
+        custom_aggregation: Any = None,
+        decryption_threshold: int = None,
+        threshold_sharing: str = "shamir",
+        seed: int = None,
+    ):
         """
         Args:
             model_fn: Builds a fresh compiled Keras model (called by the server,
@@ -143,7 +151,7 @@ class CrypTFed:
         self.x_test, self.y_test = test_data
         self.client_sampling_proportion = client_sampling_proportion
         self._rng = random.Random(random.getrandbits(64) if seed is None else seed)
-        
+
         # Initialize protocol state machine (always enabled for proper protocol execution)
         self.protocol_coordinator = ProtocolCoordinator()
         self.state_machine = self.protocol_coordinator.register_orchestrator()
@@ -152,14 +160,19 @@ class CrypTFed:
         self.allow_individual_decryption = allow_individual_decryption
 
         self.server = FederatedServer(
-            model_fn=model_fn, crypto_setting=crypto_setting,
-            threshold_parties=threshold_parties, aggregator_name=aggregator_name,
-            aggregator_args=aggregator_args, use_fhe=use_fhe, fhe_scheme=fhe_scheme,
-            enable_benchmarking=enable_benchmarking, benchmark_manager=benchmark_manager,
+            model_fn=model_fn,
+            crypto_setting=crypto_setting,
+            threshold_parties=threshold_parties,
+            aggregator_name=aggregator_name,
+            aggregator_args=aggregator_args,
+            use_fhe=use_fhe,
+            fhe_scheme=fhe_scheme,
+            enable_benchmarking=enable_benchmarking,
+            benchmark_manager=benchmark_manager,
             protocol_coordinator=self.protocol_coordinator,
             custom_aggregation=custom_aggregation,
             decryption_threshold=decryption_threshold,
-            threshold_sharing=threshold_sharing
+            threshold_sharing=threshold_sharing,
         )
         self._check_aggregator_compatibility()
 
@@ -193,7 +206,8 @@ class CrypTFed:
             )
         logging.getLogger(__name__).warning(
             f"allow_individual_decryption=True: every client update is decrypted before {name} runs; "
-            f"FHE only protects updates in transit to the server.")
+            f"FHE only protects updates in transit to the server."
+        )
 
     def _apply_server_update(self, previous_vector: np.ndarray):
         """Run the aggregator's optional server-side optimizer step.
@@ -216,8 +230,9 @@ class CrypTFed:
         parties = self._decryption_parties()
         if self.server.crypto_setting == "threshold":
             channel, manager = self.server.threshold_channel, self.server.fhe_manager
-            return [manager.merge_decryption_shares(channel.collect_decryption_shares(parties, ct))
-                    for ct in ciphertexts]
+            return [
+                manager.merge_decryption_shares(channel.collect_decryption_shares(parties, ct)) for ct in ciphertexts
+            ]
         return [parties[0].encryption_service.decrypt_raw(ct) for ct in ciphertexts]
 
     def _decryption_parties(self) -> List[FederatedClient]:
@@ -228,8 +243,9 @@ class CrypTFed:
             return list(self.server.key_holders)
         return [self.clients[0]]
 
-    def _decrypt_and_reconstruct(self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient] = None,
-                                 divisor: float = 1.0) -> np.ndarray:
+    def _decrypt_and_reconstruct(
+        self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient] = None, divisor: float = 1.0
+    ) -> np.ndarray:
         """
         The main decryption and reconstruction entry point, managed by the orchestrator.
 
@@ -257,8 +273,9 @@ class CrypTFed:
         if self.server.benchmark_manager:
             # Every decryption of a model: by one client (single key) or by all
             # key holders and the share merge (threshold).
-            self.server.benchmark_manager.log_event('Decryption', 'Decryption Time', time.time() - decryption_start,
-                                                    unit='seconds')
+            self.server.benchmark_manager.log_event(
+                'Decryption', 'Decryption Time', time.time() - decryption_start, unit='seconds'
+            )
 
         return plaintext_result / divisor
 
@@ -278,12 +295,13 @@ class CrypTFed:
         step by step (for example in tests).
         """
         logger = logging.getLogger(__name__)
-        
+
         # State: UNINITIALIZED -> INITIALIZING
         if self.state_machine:
-            self.state_machine.transition_to(OrchestratorState.INITIALIZING, 
-                                            {"num_clients": len(self.clients), "num_rounds": self.num_rounds})
-        
+            self.state_machine.transition_to(
+                OrchestratorState.INITIALIZING, {"num_clients": len(self.clients), "num_rounds": self.num_rounds}
+            )
+
         logger.info("Initializing federated session...")
         if self._is_compiled:
             # The FHE context must be sized for the rule before any key exists.
@@ -292,15 +310,16 @@ class CrypTFed:
             # which needs the most precision under BFV/BGV).
             k = self._clients_per_round()
             counts = sorted((float(c.weight) for c in self.clients), reverse=True)
-            weights = counts[:k] if k >= len(counts) else counts[:k - 1] + [counts[-1]]
+            weights = counts[:k] if k >= len(counts) else counts[: k - 1] + [counts[-1]]
             self.server.prepare_compiled_aggregation(k, weights)
         keygen_start = time.time()
         self.server.init_session(self.clients)
         if self.server.benchmark_manager and self.server.use_fhe:
             # Context and keys; in threshold mode the multiparty key generation
             # rounds between the key holders.
-            self.server.benchmark_manager.log_event('Session', 'Key Generation Time', time.time() - keygen_start,
-                                                    unit='seconds')
+            self.server.benchmark_manager.log_event(
+                'Session', 'Key Generation Time', time.time() - keygen_start, unit='seconds'
+            )
         public_context = self.server.get_public_context()
 
         logger.info("Connecting clients to server...")
@@ -316,7 +335,7 @@ class CrypTFed:
             # Register client in protocol coordinator BEFORE connecting
             if self.protocol_coordinator:
                 client.state_machine = self.protocol_coordinator.register_client(client.client_id)
-            
+
             client.connect_to_server(public_context, client_fhe_manager)
             # Aggregators that need a specific local objective (FedProx) say so here.
             if callable(getattr(self.server.aggregator, 'client_config', None)):
@@ -327,11 +346,12 @@ class CrypTFed:
 
         logger.info("Initializing global model...")
         self.server.initialize_encrypted_global_model()
-        
+
         # State: INITIALIZING -> SESSION_READY
         if self.state_machine:
-            self.state_machine.transition_to(OrchestratorState.SESSION_READY, 
-                                            {"crypto_setting": self.server.crypto_setting})
+            self.state_machine.transition_to(
+                OrchestratorState.SESSION_READY, {"crypto_setting": self.server.crypto_setting}
+            )
 
     @property
     def _is_compiled(self) -> bool:
@@ -340,8 +360,9 @@ class CrypTFed:
     def _clients_per_round(self) -> int:
         return max(1, int(len(self.clients) * self.client_sampling_proportion))
 
-    def _aggregate_compiled(self, client_payloads: List[Any], client_ids: List[str],
-                            plaintext_vector: np.ndarray, is_payload_mode: bool):
+    def _aggregate_compiled(
+        self, client_payloads: List[Any], client_ids: List[str], plaintext_vector: np.ndarray, is_payload_mode: bool
+    ):
         """Collect the round's inputs and run the compiled custom aggregation.
 
         The encrypted global model the rule reads is the model the clients
@@ -360,18 +381,24 @@ class CrypTFed:
                 for name, kind in declared.items():
                     item = payload.get_item(name)
                     if item is None:
-                        raise ValueError(f"Client {client_id} did not send the metric '{name}' the aggregation "
-                                         f"reads (send it with FederatedClient(custom_metrics_fn=...)).")
+                        raise ValueError(
+                            f"Client {client_id} did not send the metric '{name}' the aggregation "
+                            f"reads (send it with FederatedClient(custom_metrics_fn=...))."
+                        )
                     if (kind == 'encrypted') != bool(item.is_encrypted) and self.server.use_fhe:
-                        raise ValueError(f"Metric '{name}' is declared {kind} but client {client_id} sent it "
-                                         f"{'encrypted' if item.is_encrypted else 'in plaintext'} (see "
-                                         f"FederatedClient.add_payload_item_config).")
+                        raise ValueError(
+                            f"Metric '{name}' is declared {kind} but client {client_id} sent it "
+                            f"{'encrypted' if item.is_encrypted else 'in plaintext'} (see "
+                            f"FederatedClient.add_payload_item_config)."
+                        )
                     values[name] = item.data
                 metrics.append(values)
             else:
                 if declared:
-                    raise ValueError("The aggregation reads client metrics: create the clients with "
-                                     "use_payload_mode=True and a custom_metrics_fn.")
+                    raise ValueError(
+                        "The aggregation reads client metrics: create the clients with "
+                        "use_payload_mode=True and a custom_metrics_fn."
+                    )
                 model, weight = payload
                 models.append(model)
                 weights.append(weight)
@@ -409,12 +436,11 @@ class CrypTFed:
         with tqdm(total=total_steps, desc="Federated Training", ncols=100) as pbar:
             for r in range(self.num_rounds):
                 round_num = r + 1
-                
+
                 # State: SESSION_READY/ROUND_COMPLETE -> ROUND_STARTING
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.ROUND_STARTING, 
-                                                    {"round": round_num})
-                
+                    self.state_machine.transition_to(OrchestratorState.ROUND_STARTING, {"round": round_num})
+
                 if self.server.benchmark_manager:
                     self.server.benchmark_manager.set_round(round_num)
                 round_start = time.time()
@@ -427,24 +453,28 @@ class CrypTFed:
 
                 # State: ROUND_STARTING -> DISTRIBUTING_MODEL
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.DISTRIBUTING_MODEL, 
-                                                    {"num_participating": len(participating_clients)})
-                
+                    self.state_machine.transition_to(
+                        OrchestratorState.DISTRIBUTING_MODEL, {"num_participating": len(participating_clients)}
+                    )
+
                 pbar.set_postfix_str(" Redistribute model")
                 encrypted_model = self.server.get_encrypted_global_model(for_broadcast=True)
 
                 if self.server.use_fhe:
-                    plaintext_vector = self._decrypt_and_reconstruct(encrypted_model,
-                                                                     divisor=self.server.global_model_divisor)
+                    plaintext_vector = self._decrypt_and_reconstruct(
+                        encrypted_model, divisor=self.server.global_model_divisor
+                    )
                 else:
                     plaintext_vector = np.concatenate([w.flatten() for w in encrypted_model])
                 plaintext_weights = self._reshape_vector_to_model(plaintext_vector)
 
                 # State: DISTRIBUTING_MODEL -> WAITING_FOR_CLIENTS
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.WAITING_FOR_CLIENTS, 
-                                                    {"sampled_clients": [c.client_id for c in participating_clients]})
-                
+                    self.state_machine.transition_to(
+                        OrchestratorState.WAITING_FOR_CLIENTS,
+                        {"sampled_clients": [c.client_id for c in participating_clients]},
+                    )
+
                 client_payloads = []
 
                 # Capture and silence prints inside client training
@@ -455,26 +485,31 @@ class CrypTFed:
                         payload = client.execute_training_round(plaintext_weights)
                     client_payloads.append(payload)
                     pbar.update(1)
-                    pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Client {client_idx}/{num_participating_clients}")
+                    pbar.set_postfix_str(
+                        f"Round {round_num}/{self.num_rounds} - Client {client_idx}/{num_participating_clients}"
+                    )
 
                 round_client_ids = [c.client_id for c in participating_clients]
 
                 # Detect payload mode: check if first payload is a ClientPayload object
                 from .core.payload import ClientPayload
+
                 is_payload_mode = isinstance(client_payloads[0], ClientPayload)
 
                 # State: WAITING_FOR_CLIENTS -> COLLECTING_UPDATES
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.COLLECTING_UPDATES, 
-                                                    {"num_updates": len(client_payloads)})
-                
+                    self.state_machine.transition_to(
+                        OrchestratorState.COLLECTING_UPDATES, {"num_updates": len(client_payloads)}
+                    )
+
                 # Aggregation phase
                 start = time.time()
 
                 # State: COLLECTING_UPDATES -> AGGREGATING
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.AGGREGATING, 
-                                                    {"aggregator": self.server.aggregator.__class__.__name__})
+                    self.state_machine.transition_to(
+                        OrchestratorState.AGGREGATING, {"aggregator": self.server.aggregator.__class__.__name__}
+                    )
 
                 if self._is_compiled:
                     pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Compiled aggregation")
@@ -484,32 +519,34 @@ class CrypTFed:
                         # SCENARIO A: FHE is ON, but aggregator needs plaintext (e.g., TrimmedMean).
                         # Only reachable with allow_individual_decryption=True.
                         pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Decrypting for Aggregation")
-                        
+
                         plaintext_updates = []
                         weights = []
-                        
+
                         for payload in client_payloads:
                             if is_payload_mode:
                                 encrypted_update = payload.get_item("model_update").data
                                 weight = payload.weight
                             else:
                                 encrypted_update, weight = payload
-                                
+
                             decrypted_vector = self._decrypt_and_reconstruct(encrypted_update)
                             plaintext_updates.append(decrypted_vector)
                             weights.append(weight)
-                        
+
                         pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Plaintext Aggregation")
                         new_model_vector = self.server.aggregator.aggregate(
-                            plaintext_updates, weights, client_ids=round_client_ids, global_model=plaintext_vector)
+                            plaintext_updates, weights, client_ids=round_client_ids, global_model=plaintext_vector
+                        )
 
                         self.server.encrypt_and_set_model(new_model_vector)
                     else:
                         # SCENARIO B: FHE is ON, and aggregation is homomorphic
                         if is_payload_mode:
                             client_payloads = [(p.get_item("model_update").data, p.weight) for p in client_payloads]
-                        self.server.aggregate_and_update(client_payloads, round_client_ids, plaintext_vector,
-                                                         decrypt_fn=self._decrypt_values)
+                        self.server.aggregate_and_update(
+                            client_payloads, round_client_ids, plaintext_vector, decrypt_fn=self._decrypt_values
+                        )
                 else:
                     # SCENARIO C: FHE is OFF, aggregation is on plaintext updates
                     if is_payload_mode:
@@ -521,22 +558,22 @@ class CrypTFed:
                 end = time.time()
                 if self.server.benchmark_manager:
                     # The same measure for every aggregator (each also logs its own).
-                    self.server.benchmark_manager.log_event('Server', 'Round Aggregation Time', end - start,
-                                                            unit='seconds')
+                    self.server.benchmark_manager.log_event(
+                        'Server', 'Round Aggregation Time', end - start, unit='seconds'
+                    )
                     # Broadcast, local training, encryption and aggregation
                     # (the test-set evaluation below is not part of a round).
-                    self.server.benchmark_manager.log_event('Session', 'Round Time', end - round_start,
-                                                            unit='seconds')
+                    self.server.benchmark_manager.log_event('Session', 'Round Time', end - round_start, unit='seconds')
                 pbar.update(1)
                 pbar.set_postfix_str(f"Round {round_num}/{self.num_rounds} - Aggregation {end - start:.4f}s")
-                
+
                 # State: AGGREGATING -> DECRYPTING_MODEL (if FHE) or EVALUATING (if plaintext)
                 if self.state_machine:
                     if self.server.use_fhe:
                         self.state_machine.transition_to(OrchestratorState.DECRYPTING_MODEL)
                     else:
                         self.state_machine.transition_to(OrchestratorState.EVALUATING)
-                
+
                 # Arguments offered to custom metrics registered with trigger
                 # 'round_end' (see BenchmarkManager.register_metric).
                 round_context = {'round_num': round_num, 'clients': participating_clients}
@@ -546,14 +583,14 @@ class CrypTFed:
                     # State: DECRYPTING_MODEL -> EVALUATING (if was in decrypt state)
                     if self.state_machine and self.state_machine.current_state == OrchestratorState.DECRYPTING_MODEL:
                         self.state_machine.transition_to(OrchestratorState.EVALUATING)
-                    
+
                     # Get the updated model weights AFTER aggregation
                     eval_plaintext_weights = self._decrypt_global_weights()
-                    
+
                     eval_model = self.model_fn()
                     eval_model.set_weights(eval_plaintext_weights)
                     eval_result = eval_model.evaluate(self.x_test, self.y_test, verbose=0)
-                    
+
                     # Handle both single metric and multiple metrics
                     if isinstance(eval_result, (list, tuple)):
                         loss = eval_result[0]
@@ -561,28 +598,30 @@ class CrypTFed:
                     else:
                         loss = eval_result
                         metric_value = 0.0
-                    
+
                     # Use generic term since it could be accuracy, MAE, etc.
                     accuracy = metric_value
-                    
+
                     if self.server.benchmark_manager:
-                        self.server.benchmark_manager.log_event('Evaluation', 'Model Accuracy', accuracy * 100, unit='%')
+                        self.server.benchmark_manager.log_event(
+                            'Evaluation', 'Model Accuracy', accuracy * 100, unit='%'
+                        )
                         self.server.benchmark_manager.log_event('Evaluation', 'Model Loss', loss, unit='loss')
-                        
+
                     logger.info(f"Round {round_num} - Test Accuracy: {accuracy:.4f}, Loss: {loss:.4f}")
-                    round_context.update(model=eval_model, weights=eval_plaintext_weights,
-                                         accuracy=accuracy, loss=loss)
+                    round_context.update(model=eval_model, weights=eval_plaintext_weights, accuracy=accuracy, loss=loss)
 
                 # The global model is only decrypted when there is test data,
                 # so metrics needing 'model' or 'weights' are skipped otherwise.
                 if self.server.benchmark_manager:
                     self.server.benchmark_manager.evaluate_custom_metrics('round_end', **round_context)
-                
+
                 # State: EVALUATING -> ROUND_COMPLETE
                 if self.state_machine:
-                    self.state_machine.transition_to(OrchestratorState.ROUND_COMPLETE, 
-                                                    {"round": round_num, "total_rounds": self.num_rounds})
-                
+                    self.state_machine.transition_to(
+                        OrchestratorState.ROUND_COMPLETE, {"round": round_num, "total_rounds": self.num_rounds}
+                    )
+
                 # Transition all participating clients back to IDLE for next round
                 for client in participating_clients:
                     if hasattr(client, 'state_machine') and client.state_machine:
@@ -591,9 +630,8 @@ class CrypTFed:
 
         # State: ROUND_COMPLETE -> TRAINING_COMPLETE
         if self.state_machine:
-            self.state_machine.transition_to(OrchestratorState.TRAINING_COMPLETE, 
-                                            {"total_rounds": self.num_rounds})
-        
+            self.state_machine.transition_to(OrchestratorState.TRAINING_COMPLETE, {"total_rounds": self.num_rounds})
+
         logger.info("\nFederated training finished.")
         # Return the model produced by the last aggregation, not the model that
         # was broadcast at the start of the last round.
@@ -602,7 +640,8 @@ class CrypTFed:
         final_model.set_weights(final_weights)
         if self.server.benchmark_manager:
             self.server.benchmark_manager.evaluate_custom_metrics(
-                'experiment_end', round_num=self.num_rounds, model=final_model, weights=final_weights)
+                'experiment_end', round_num=self.num_rounds, model=final_model, weights=final_weights
+            )
         return final_model
 
     def evaluate_and_export(self, filename: str):
@@ -628,7 +667,7 @@ class CrypTFed:
 
     def get_slot_size(self):
         """Get the slot size of the FHE scheme being used.
-        
+
         Returns:
             int: The slot count/size of the FHE scheme, or None if not using FHE
         """

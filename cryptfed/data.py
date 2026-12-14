@@ -7,6 +7,7 @@ sensitive attribute). make_clients turns a split into FederatedClient objects.
     parts = dirichlet_split(y_train, num_clients=20, alpha=0.5, seed=0)
     clients = make_clients(x_train, y_train, parts, model_fn, local_epochs=1)
 """
+
 from typing import Callable, Dict, Hashable, List, Sequence
 
 import numpy as np
@@ -23,8 +24,14 @@ def iid_split(num_samples: int, num_clients: int, seed: int = 0) -> List[np.ndar
     return [np.sort(p) for p in np.array_split(order, num_clients)]
 
 
-def dirichlet_split(labels: Sequence, num_clients: int, alpha: float, seed: int = 0,
-                    min_size: int = MIN_CLIENT_SAMPLES, max_tries: int = 100) -> List[np.ndarray]:
+def dirichlet_split(
+    labels: Sequence,
+    num_clients: int,
+    alpha: float,
+    seed: int = 0,
+    min_size: int = MIN_CLIENT_SAMPLES,
+    max_tries: int = 100,
+) -> List[np.ndarray]:
     """Label-skewed split (Hsu et al., 2019): for every class, the share of its
     samples that goes to each client is drawn from Dirichlet(alpha). Small
     alpha (0.1) gives clients that hold one or two classes, large alpha (100)
@@ -47,8 +54,10 @@ def dirichlet_split(labels: Sequence, num_clients: int, alpha: float, seed: int 
                 parts[k].extend(chunk.tolist())
         if min(len(p) for p in parts) >= min_size:
             return [np.sort(np.array(p, dtype=int)) for p in parts]
-    raise ValueError(f"no Dirichlet({alpha}) split gave every client {min_size} samples in {max_tries} "
-                     f"tries: use fewer clients, a larger alpha or a smaller min_size")
+    raise ValueError(
+        f"no Dirichlet({alpha}) split gave every client {min_size} samples in {max_tries} "
+        f"tries: use fewer clients, a larger alpha or a smaller min_size"
+    )
 
 
 def group_split(groups: Sequence[Hashable], order: Sequence[Hashable] = None) -> Dict[Hashable, np.ndarray]:
