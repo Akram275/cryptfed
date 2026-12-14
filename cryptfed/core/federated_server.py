@@ -127,7 +127,7 @@ class FederatedServer:
         if self.use_fhe :
             logging.getLogger(__name__).info(f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}.")
         else :
-            logging.getLogger(__name__).info(f"Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
+            logging.getLogger(__name__).info("Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
         self._model_template = model_fn()
         self.encrypted_global_model = None # The server's main state
         # The encrypted global model holds `divisor * model`. Integer schemes

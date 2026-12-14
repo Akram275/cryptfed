@@ -430,7 +430,7 @@ class CrypTFed:
                     self.state_machine.transition_to(OrchestratorState.DISTRIBUTING_MODEL, 
                                                     {"num_participating": len(participating_clients)})
                 
-                pbar.set_postfix_str(f" Redistribute model")
+                pbar.set_postfix_str(" Redistribute model")
                 encrypted_model = self.server.get_encrypted_global_model(for_broadcast=True)
 
                 if self.server.use_fhe:

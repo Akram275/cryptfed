@@ -108,7 +108,7 @@ def main():
         
         print(f"   Orchestrator State: {summary['orchestrator']}")
         print(f"   Server State: {summary['server']}")
-        print(f"   Client States:")
+        print("   Client States:")
         for client_id, state in summary['clients'].items():
             print(f"     - {client_id}: {state}")
         
@@ -149,7 +149,7 @@ def main():
         audit_file = "/tmp/cryptfed_protocol_audit.json"
         with open(audit_file, 'w') as f:
             json.dump(audit, f, indent=2)
-        print(f"\n4. AUDIT TRAIL EXPORTED")
+        print("\n4. AUDIT TRAIL EXPORTED")
         print("   " + "=" * 50)
         print(f"   Full audit report saved to: {audit_file}")
         
