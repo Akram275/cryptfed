@@ -5,9 +5,8 @@ This module enables clients to send heterogeneous data (encrypted or plaintext)
 and allows custom aggregation logic with FHE operation validation.
 """
 
-from typing import Any, Dict, List, Union, Optional
+from typing import Any, Dict, List, Optional
 from dataclasses import dataclass, field
-import numpy as np
 from enum import Enum
 
 

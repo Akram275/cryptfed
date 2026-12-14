@@ -6,7 +6,6 @@ between the key holders (ThresholdChannel).
 """
 from typing import Callable, List, Any, Dict, Optional
 import numpy as np
-import time
 import logging
 
 from ..aggregators import aggregator_registry

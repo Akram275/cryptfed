@@ -5,7 +5,6 @@ import math
 import time
 from typing import Any, Dict, List, Optional
 
-import numpy as np
 
 from .base_aggregator import BaseAggregator
 

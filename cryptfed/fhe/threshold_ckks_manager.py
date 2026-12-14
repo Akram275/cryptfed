@@ -1,9 +1,8 @@
 """Threshold CKKS manager (dealer-free multiparty keys, see ThresholdChannel)."""
 from .base_fhe_manager import BaseFHEManager
 from .ckks_params import CKKSParameters
-from typing import Any, List, Tuple
+from typing import Any, List
 import numpy as np
-import time
 from openfhe import *
 import openfhe_numpy as onp
 import logging
