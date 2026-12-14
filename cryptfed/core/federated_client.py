@@ -14,6 +14,7 @@ import openfhe_numpy as onp
 import logging
 import random
 import os
+import zlib
 
 try:
     from .protocol_state import ClientStateMachine, ClientState
@@ -65,6 +66,12 @@ class FederatedClient:
                  proximal_mu: float = 0.0):
         self.client_id = client_id
         self.deterministic_seed = deterministic_seed
+        # The attacks draw from their own generator, so that they neither
+        # depend on nor disturb the global numpy state.
+        if deterministic_seed is None:
+            self._rng = np.random.default_rng()
+        else:
+            self._rng = np.random.default_rng([deterministic_seed, zlib.crc32(str(client_id).encode())])
 
         # Ensure the dataset size is divisible by the batch size to prevent warnings.
         batch_size = 32
@@ -392,7 +399,7 @@ class FederatedClient:
     def _random_noise_attack(self, weights: List[np.ndarray]) -> List[np.ndarray]:
         scale = self.attack_args.get("scale", 1.0)
         logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a RANDOM NOISE attack with scale {scale}.")
-        return [w + np.random.normal(loc=0, scale=scale, size=w.shape).astype(w.dtype) for w in weights]
+        return [w + self._rng.normal(loc=0, scale=scale, size=w.shape).astype(w.dtype) for w in weights]
 
     def _gradient_ascent_attack(self):
         logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a GRADIENT ASCENT attack.")
@@ -403,7 +410,7 @@ class FederatedClient:
     def _label_shuffling_attack(self, y_train):
         logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a LABEL SHUFFLING attack.")
         y_shuffled = np.copy(y_train)
-        np.random.shuffle(y_shuffled)
+        self._rng.shuffle(y_shuffled)
         return y_shuffled
 
     def execute_training_round(self, global_model_weights: List[np.ndarray]) -> Tuple[Any, float]:
