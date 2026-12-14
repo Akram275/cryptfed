@@ -191,85 +191,67 @@ cd /path/to/cryptfed
 source venv/bin/activate  # the environment where you ran `pip install -e .`
 ```
 
-### Basic Federated Learning with FHE
+### Encrypted Federated Learning
 ```python
-import tensorflow as tf
+import tensorflow as tf                     # or: import keras (Keras 3)
 from cryptfed import CrypTFed
-from cryptfed.core.federated_client import FederatedClient
+from cryptfed.data import iid_split, make_clients
 
-# Define your model
 def create_model():
     model = tf.keras.Sequential([
-        tf.keras.layers.Dense(128, activation='relu', input_shape=(784,)),
-        tf.keras.layers.Dense(10, activation='softmax')
+        tf.keras.layers.Input(shape=(784,)),
+        tf.keras.layers.Dense(128, activation='relu'),
+        tf.keras.layers.Dense(10, activation='softmax'),
     ])
     model.compile(optimizer='adam', loss='sparse_categorical_crossentropy', metrics=['accuracy'])
     return model
 
-# Load and distribute data (example with MNIST)
 (x_train, y_train), (x_test, y_test) = tf.keras.datasets.mnist.load_data()
-x_train, x_test = x_train / 255.0, x_test / 255.0
+x_train = x_train.reshape(-1, 784).astype('float32') / 255.0
+x_test = x_test.reshape(-1, 784).astype('float32') / 255.0
 
-# Create federated clients
-clients = []
-for i in range(5):
-    start_idx = i * 12000
-    end_idx = start_idx + 12000
-    
-    client = FederatedClient(
-        client_id=f"client_{i}",
-        model_fn=create_model,
-        x_train=x_train[start_idx:end_idx],
-        y_train=y_train[start_idx:end_idx],
-        local_epochs=1
-    )
-    clients.append(client)
+# Five clients with an IID share of the data each
+clients = make_clients(x_train, y_train, iid_split(len(x_train), num_clients=5), create_model,
+                       local_epochs=1)
 
-# Configure federated learning with threshold FHE
 orchestrator = CrypTFed(
     model_fn=create_model,
     clients=clients,
     test_data=(x_test, y_test),
-    crypto_setting="threshold",          # No single party can decrypt
-    fhe_scheme="threshold_ckks",         # Multiparty CKKS
+    crypto_setting="threshold",          # no single party can decrypt
+    fhe_scheme="threshold_ckks",         # or "ckks", "bfv", "bgv", "threshold_bfv", ...
     threshold_parties=3,                 # 3 key holders...
     decryption_threshold=2,              # ...any 2 of which can decrypt
-    num_rounds=10
+    num_rounds=10,
 )
-
-# Train with privacy guarantees
-final_model = orchestrator.run()
-
-# Export comprehensive benchmarks
-orchestrator.evaluate_and_export("benchmarks.csv")
+final_model = orchestrator.run()          # the server only ever sees ciphertexts
+orchestrator.evaluate_and_export("results/run.csv")   # cost of every phase, per event and per round
 ```
 
-### Byzantine-Robust Federated Learning
+### Byzantine-Robust Aggregation on Encrypted Updates
 ```python
-# Add Byzantine clients
-byzantine_client = FederatedClient(
-    client_id="attacker_1",
-    model_fn=create_model,
-    x_train=x_train[:1000],
-    y_train=y_train[:1000],
-    local_epochs=1,
-    byzantine=True,                      # Enable Byzantine behavior
-    attack_type="sign_flipping"          # Attack strategy
-)
+from cryptfed.compiler import aggregation, median
 
-clients.append(byzantine_client)
+# Clients 0 and 1 send sign-flipped models
+clients = make_clients(x_train, y_train, iid_split(len(x_train), num_clients=7), create_model,
+                       local_epochs=1,
+                       per_client=lambda name, idx: dict(byzantine=name in ("client_0", "client_1"),
+                                                         attack_type="sign_flipping"))
 
-# Use robust aggregation
-orchestrator = CrypTFed(
-    model_fn=create_model,
-    clients=clients,
-    test_data=(x_test, y_test),
-    use_fhe=False,                       # Plaintext for robust aggregation
-    aggregator_name="krum",              # Byzantine-robust aggregator
-    aggregator_args={"f": 1},            # Tolerate 1 Byzantine client (Krum needs n >= 2f + 3)
-    num_rounds=10
-)
+@aggregation(value_bound=1.0)
+def coordinate_median(r):
+    # Comparisons are polynomials valid on the declared domain (see the Security Model)
+    return median([c.model for c in r.clients], domain=(-1.0, 1.0))
+
+orchestrator = CrypTFed(model_fn=create_model, clients=clients, test_data=(x_test, y_test),
+                        crypto_setting="threshold", fhe_scheme="threshold_ckks", threshold_parties=3,
+                        custom_aggregation=coordinate_median, num_rounds=5)
 ```
+
+The median needs several refreshes per round, which the three key holders run
+interactively, so a round takes minutes rather than seconds. The plaintext
+references run with `use_fhe=False` and `aggregator_name="median"`, `"krum"`,
+`"flame"`, ... (see Supported Algorithms).
 
 ### Custom Aggregations
 
