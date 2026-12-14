@@ -30,6 +30,9 @@ This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
   Multi-Krum on ciphertexts, with interactive refreshes under threshold CKKS.
 - **Plaintext references**: Krum, Multi-Krum, median, trimmed mean, FLAME,
   FoolsGold, FedProx and FedAvgM, and four client attacks.
+- **GPU aggregation (experimental)**: `CrypTFed(fhe_device="gpu")` evaluates
+  compiled CKKS aggregations with FIDESlib, 20-30x faster than the CPU for
+  deep rules (see [docs/gpu.md](docs/gpu.md)).
 - **Built-in benchmarking**: every phase (key generation, encryption,
   aggregation, refresh, decryption, upload size, accuracy) is logged and
   exported to CSV.
@@ -302,8 +305,11 @@ simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
 - **Honest-but-curious parties.** The server and the key holders follow the
   protocol. Key generation needs every key holder online. CrypTFed adds no
   countermeasure against CPA-D attacks on CKKS decryption results.
-- **CPU only.** Comparison-based rules (median, Krum) take minutes per
-  aggregation.
+- **CPU by default.** Comparison-based rules (median, Krum) take minutes per
+  aggregation on the CPU. The experimental GPU path (`fhe_device="gpu"`) runs
+  compiled CKKS aggregations only and needs a FIDESlib build
+  ([docs/gpu.md](docs/gpu.md)); BFV/BGV and the plaintext aggregators stay on
+  the CPU.
 - **Platforms.** Linux x86_64 with CPython 3.10 or 3.12 (see Installation).
 
 ## Protocol State Machine
