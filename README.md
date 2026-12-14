@@ -72,41 +72,38 @@ Details of the two sharings (`threshold_sharing='shamir'`, the default, after
 Mouchet, Bertrand and Hubaux, or `'replicated'`), their costs, dropout
 simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
 
+## Limitations
+
+- **Simulation only.** Clients, server and key holders run in one process,
+  one after the other, and network latency is not modelled. Timings measure
+  computation, not a deployment.
+- **Keras models only.** Models are Keras models (TensorFlow 2.8+, or Keras 3
+  on any backend).
+- **Declared bounds are trusted.** Comparisons and approximations are only
+  correct on the ranges a rule declares, and CrypTFed does not yet check that
+  a malicious client's encrypted inputs respect them.
+- **Honest-but-curious parties.** The server and the key holders follow the
+  protocol. Key generation needs every key holder online. CrypTFed adds no
+  countermeasure against CPA-D attacks on CKKS decryption results.
+- **CPU only.** Comparison-based rules (median, Krum) take minutes per
+  aggregation.
+- **Platforms.** Linux x86_64 with CPython 3.10 or 3.12 (see Installation).
+
 ## Protocol State Machine
 
-CrypTFed runs a **protocol state machine** that checks, at runtime, that the orchestrator, server and clients perform the protocol steps in the expected order. The state machine is **always enabled** and provides:
-
-- **Runtime Validation**: Invalid transitions raise immediately, before they can cause issues
-- **Protocol Ordering**: Operations are executed in the expected sequence
-- **Audit Trails**: Complete history of all state transitions with timestamps and metadata
-
-It checks the simulation's control flow; it is not a formal verification of the protocol or of its security.
-
-### State Flow
-
-**Orchestrator (14 states)**: `UNINITIALIZED` → `INITIALIZING` → `SESSION_READY` → [per round: `ROUND_STARTING` → `DISTRIBUTING_MODEL` → `WAITING_FOR_CLIENTS` → `COLLECTING_UPDATES` → `AGGREGATING` → `DECRYPTING_MODEL` → `EVALUATING` → `ROUND_COMPLETE`] → `TRAINING_COMPLETE` → `TERMINATED`
-
-**Server (11 states)**: `IDLE` ↔ `BROADCASTING_MODEL` → `RECEIVING_UPDATES` → `AGGREGATING_UPDATES` → `MODEL_UPDATED` → `IDLE`
-
-**Client (15 states)**: `IDLE` → `RECEIVING_MODEL` → `TRAINING` → `ENCRYPTING_UPDATE` → `SENDING_UPDATE` → `WAITING` → `IDLE`
-
-### Usage
-
-The state machine runs automatically - no configuration needed:
+The orchestrator, the server and every client run a state machine that checks,
+at runtime, that the protocol steps happen in the expected order (an invalid
+transition raises at once) and records an audit trail of every transition. It
+is always on. It checks the simulation's control flow, and is not a formal
+verification of the protocol or of its security.
 
 ```python
-# State machine is always active
-orchestrator = CrypTFed(model_fn, clients, test_data)
-final_model = orchestrator.run()
-
-# Access audit trail
-audit = orchestrator.protocol_coordinator.generate_audit_report()
-import json
-with open('audit.json', 'w') as f:
-    json.dump(audit, f, indent=2)
+orchestrator.run()
+audit = orchestrator.protocol_coordinator.generate_audit_report()   # JSON-serialisable
 ```
 
-For a complete demonstration, see [`protocol_state_machine_demo.py`](examples/protocol_state_machine_demo.py).
+[`examples/protocol_state_machine_demo.py`](examples/protocol_state_machine_demo.py)
+prints the states and transitions of a session.
 
 ## Installation
 
