@@ -16,7 +16,7 @@ verification of the protocol or of its security.
 """
 
 from enum import Enum, auto
-from typing import Optional, Set, Dict, Any
+from typing import Any, Dict, List, Optional, Set
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -369,7 +369,7 @@ class ProtocolCoordinator:
         Returns:
             bool: True if all entities are in valid states for this phase
         """
-        phase_requirements = {
+        phase_requirements: Dict[str, Dict[str, List[Any]]] = {
             "initialization": {
                 "orchestrator": [OrchestratorState.INITIALIZING],
                 "server": [ServerState.UNINITIALIZED, ServerState.INITIALIZING_CRYPTO],
@@ -418,7 +418,7 @@ class ProtocolCoordinator:
 
     def generate_audit_report(self) -> Dict[str, Any]:
         """Generate a comprehensive audit report of all state transitions"""
-        report = {"timestamp": datetime.now().isoformat(), "entities": {}}
+        report: Dict[str, Any] = {"timestamp": datetime.now().isoformat(), "entities": {}}
 
         if self.orchestrator_sm:
             report["entities"]["orchestrator"] = {
