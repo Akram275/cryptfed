@@ -304,13 +304,28 @@ class CompiledAggregation:
         """Names of the circuit's inputs (client updates, metrics, global model)."""
         return sorted({self.graph.attr(n)[0] for n in self.graph.topo(self.roots) if self.graph.op(n) == 'var'})
 
-    def run_encrypted(self, cc: Any, slot_count: int, bindings: Dict[str, Any], refresh=None):
+    def run_encrypted(
+        self,
+        cc: Any,
+        slot_count: int,
+        bindings: Dict[str, Any],
+        refresh=None,
+        backend: Any = None,
+        public_key: Any = None,
+    ):
         """Evaluate with OpenFHE. Returns (model_chunks, divisor_ciphertext_or_None, stats).
 
         refresh: ciphertexts -> refreshed ciphertexts (threshold CKKS, see
-        ThresholdChannel.refresh), needed when needs_refresh."""
+        ThresholdChannel.refresh), needed when needs_refresh.
+        backend: a cryptfed.compiler.gpu.GPUBackend to run a CKKS program on a
+        GPU (public_key is then the context's public key); BFV/BGV programs
+        always run on the CPU."""
         if self.plan is not None:
             outputs, stats = execute_integer(self.plan, bindings, cc, slot_count)
+        elif backend is not None:
+            outputs, stats = backend.execute(
+                self.graph, self.roots, bindings, cc, public_key, slot_count, refresh=refresh
+            )
         else:
             outputs, stats = execute(self.graph, self.roots, bindings, cc, slot_count, refresh=refresh)
         model = outputs[0] if isinstance(outputs[0], list) else [outputs[0]]
