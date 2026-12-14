@@ -43,6 +43,12 @@ def smooth_gate(r):
 
 
 @aggregation(value_bound=1.0)
+def off_centre(r):
+    # a Chebyshev series on an interval not centred on 0 (FIDESlib maps it wrongly)
+    return approx(lambda t: t**-0.5, r.clients[0].model * 7 + 8.125, domain=(0.25, 16), degree=15)
+
+
+@aggregation(value_bound=1.0)
 def clipped(r):
     return sum(clip(c.model, -0.5, 0.5) for c in r.clients) / len(r.clients)
 
@@ -91,7 +97,7 @@ def test_gpu_needs_a_compiled_ckks_aggregation(kwargs, test_data):
 
 
 @needs_gpu
-@pytest.mark.parametrize("rule,P", [(trust_fedavg, 20000), (smooth_gate, 20000), (clipped, 1000)])
+@pytest.mark.parametrize("rule,P", [(trust_fedavg, 20000), (smooth_gate, 20000), (off_centre, 4096), (clipped, 1000)])
 def test_gpu_matches_the_cpu(rule, P):
     n = 3
     b = _bindings(n, P, global_model=rule is trust_fedavg)
