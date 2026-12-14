@@ -567,7 +567,7 @@ class Aggregation:
         for k, v in self.metrics.items():
             if v not in ('encrypted', 'plain'):
                 raise ValueError(f"Metric '{k}' must be declared 'encrypted' or 'plain', not {v!r}.")
-        self.name = name or getattr(fn, '__name__', 'custom_aggregation')
+        self.name: str = name or str(getattr(fn, '__name__', 'custom_aggregation'))
         self.params = dict(params or {})
         functools.update_wrapper(self, fn)
 
