@@ -400,4 +400,4 @@ def test_declared_domains_survive_the_rebalancing_of_sums():
 
     program = compile_aggregation(one_weiszfeld_step, 6, 1000, **RING)
     assert program.output_bound < 1e7
-    assert 'cheb' in program.pipeline
+    assert program.counts['cheb'] == 6  # evaluated as Chebyshev series

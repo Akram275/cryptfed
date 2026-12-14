@@ -211,6 +211,25 @@ def test_encrypted_run_matches_plain_at_the_predicted_depth(rule, metrics):
     assert stats['relin'] <= stats['ctct']
 
 
+@aggregation
+def inverse_norm_weighted(r):
+    return sum(
+        approx(lambda t: 1 / np.sqrt(t), norm_sq(c.model), domain=(0.01, 9.0), degree=31) * c.model for c in r.clients
+    )
+
+
+def test_approx_keeps_a_chebyshev_series_when_the_power_basis_fails():
+    # degree 31 on [0.01, 9]: the power-basis coefficients lose the polynomial to rounding
+    rng = np.random.default_rng(0)
+    X = [rng.normal(0, s, 100) for s in (0.05, 0.1, 0.2)]  # squared norms of about 0.25, 1 and 4
+    prog = compile_aggregation(inverse_norm_weighted, 3, 100)
+    out, _ = prog.run_plain({f'client{i}.model': x for i, x in enumerate(X)})
+    cheb = np.polynomial.chebyshev.Chebyshev.interpolate(lambda t: 1 / np.sqrt(t), 31, domain=[0.01, 9.0])
+    expected = sum(cheb(np.sum(x * x)) * x for x in X)
+    np.testing.assert_allclose(out, expected, atol=1e-9)
+    assert prog.counts['cheb'] == 3
+
+
 def test_one_level_less_than_predicted_fails():
     prog = compile_aggregation(trust_fedavg, 2, 1000)
     b = _bindings(2, 1000)

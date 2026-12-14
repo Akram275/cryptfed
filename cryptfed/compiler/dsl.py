@@ -468,7 +468,20 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
     err = float(np.max(np.abs(cheb(grid) - fn(grid))))
     name = getattr(fn, '__name__', 'fn')
     x._t.notes.append(f"approx({name}) degree {degree} on [{lo:g}, {hi:g}]: max error {err:.2e}")
-    return poly(x, cheb.convert(kind=np.polynomial.Polynomial).coef, domain=(lo, hi))
+    coeffs = cheb.convert(kind=np.polynomial.Polynomial).coef
+    scale = max(1.0, float(np.max(np.abs(values))))
+    if np.max(np.abs(np.polynomial.polynomial.polyval(grid, coeffs) - cheb(grid))) <= 1e-9 * scale:
+        # the power basis holds the polynomial: the compiler may rewrite it
+        return poly(x, coeffs, domain=(lo, hi))
+    # Its power-basis coefficients have lost the polynomial to rounding (high
+    # degree on a wide or off-centre domain): keep the Chebyshev series.
+    G = x._t.G
+    G.domains[x.node] = (lo, hi)
+    node = G.cheb(x.node, cheb.coef, lo, hi)
+    out = cheb(grid)
+    margin = 1e-9 * scale
+    G.domains[node] = (float(np.min(out)) - margin, float(np.max(out)) + margin)
+    return x._wrap(node)
 
 
 class DividedResult:
