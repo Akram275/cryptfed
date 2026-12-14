@@ -3,7 +3,7 @@ from .base_fhe_manager import BaseFHEManager
 from .ckks_params import CKKSParameters
 from typing import Any, List
 import numpy as np
-from openfhe import *
+from openfhe import GenCryptoContext, PKESchemeFeature
 import openfhe_numpy as onp
 import logging
 

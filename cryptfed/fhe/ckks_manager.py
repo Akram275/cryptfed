@@ -6,7 +6,7 @@ from .ckks_params import CKKSParameters
 from typing import Any, List
 import numpy as np
 import time
-from openfhe import *
+from openfhe import GenCryptoContext, PKESchemeFeature
 import openfhe_numpy as onp
 
 class CKKSManager(CKKSParameters, BaseFHEManager):

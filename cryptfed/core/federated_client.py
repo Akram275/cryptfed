@@ -9,7 +9,6 @@ from typing import List, Callable, Any, Tuple, Dict, Optional
 import numpy as np
 import time
 import openfhe
-from openfhe import *
 import openfhe_numpy as onp
 import logging
 import random
@@ -485,7 +484,7 @@ class FederatedClient:
             # objects or Python object sizes by 16, unrelated to the payload.)
             if bm:  # Using the benchmark manager from earlier in the method
                 total_size = sum(
-                    len(Serialize(chunk.data if isinstance(chunk, onp.FHETensor) else chunk, BINARY))
+                    len(openfhe.Serialize(chunk.data if isinstance(chunk, onp.FHETensor) else chunk, openfhe.BINARY))
                     for chunk in encrypted_chunks
                 )
 
