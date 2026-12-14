@@ -16,12 +16,12 @@ class IntegerEncodingMixin:
     (-p/2, p/2]. Managers using this mixin set `SCHEME` ('bfv' or 'bgv') and
     call _init_integer_params() in their constructor.
 
-    For the built-in integer FedAvg, aggregation computes sum_i w_i * q(x_i)
-    mod p with integer weights w_i, so the encoding is only exact while
-    |x| * scale * sum_i w_i < p/2. That aggregator keeps
-    sum_i w_i <= MAX_TOTAL_WEIGHT, and encryption rejects values outside
-    +-max_abs_value, so a sum can never wrap around. A compiled custom
-    aggregation instead sizes p for its own outputs and sets `value_bound`.
+    Compiled aggregations (the built-in FedAvg included) size p for their
+    own outputs and set `value_bound`: encryption rejects larger values, so
+    no result can wrap around mod p. Without a compiled aggregation (a
+    user-defined aggregator) the default context accepts |x| up to
+    max_abs_value, which leaves room for weighted sums with integer weights
+    totalling at most MAX_TOTAL_WEIGHT.
     """
 
     SCHEME = 'bfv'
@@ -154,7 +154,8 @@ class IntegerEncodingMixin:
         if not np.isfinite(largest) or largest > self.max_abs_value:
             if self.value_bound is not None:
                 hint = ("the compiled aggregation was sized for this bound: raise it with "
-                        "@aggregation(value_bound=...) or clip the values")
+                        "@aggregation(value_bound=...), or aggregator_args={'value_bound': ...} for "
+                        "the built-in FedAvg, or clip the values")
             else:
                 hint = (f"plaintext modulus {self.cc.GetPlaintextModulus()}, scale "
                         f"{self.quantization_scale:g}: a weighted sum could wrap around mod p")
