@@ -1,33 +1,54 @@
 # CrypTFed: Privacy-Preserving Federated Learning with Homomorphic Encryption
 
 [![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
-[![TensorFlow 2.8+](https://img.shields.io/badge/TensorFlow-2.8+-orange.svg)](https://www.tensorflow.org/)
+[![Keras](https://img.shields.io/badge/Keras-TF%202.8%2B%20or%20Keras%203-orange.svg)](https://keras.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**CrypTFed** is a comprehensive federated learning library that combines **privacy-preserving cryptography** with **Byzantine-robust aggregation algorithms**. It enables secure, decentralized machine learning with homomorphic encryption (FHE) while defending against malicious participants.
-This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID. 
+**CrypTFed** is a research library for federated learning in which the server
+aggregates the clients' models without ever decrypting them. Clients encrypt
+their models with fully homomorphic encryption (FHE, through OpenFHE), the
+server combines the ciphertexts, and only the aggregate is decrypted, by the
+clients that hold the key. Aggregation rules are written as ordinary Python
+functions and compiled into optimised FHE circuits, including Byzantine-robust
+rules such as the coordinate-wise median and Krum. Sessions are simulated in
+one process, which makes it a tool to prototype and measure encrypted
+aggregation rather than a deployment framework.
+
+This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
 
 ## Key Features
 
-- **Homomorphic Encryption**: Support for CKKS, BFV, and BGV schemes (single-key & threshold)
-- **Byzantine Robustness**: Multiple aggregation algorithms (Krum, FLAME, FoolsGold, etc.)
-- **Custom Aggregations**: Write a rule as a Python function; it is compiled into a shallow circuit for CKKS, BFV or BGV and the encryption parameters are sized for it
-- **High Performance**: Optimized for real-world federated learning scenarios
-- **Comprehensive Benchmarking**: Built-in performance and security metrics
-- **Easy Integration**: Simple API compatible with TensorFlow/Keras models
-- **Rich Examples**: From basic tutorials to advanced research scenarios
+- **Six FHE configurations behind one argument**: CKKS, BFV and BGV, each with a
+  single key shared by the clients or a threshold key that no party holds.
+- **t-of-n threshold decryption**: any t of the n key holders decrypt
+  (Shamir sharing after Mouchet et al.), with dropouts simulated per client.
+- **An aggregation compiler**: write a rule in Python, get a depth-optimised
+  circuit and an encryption context sized for it. FedAvg itself is compiled
+  this way (depth 1, smallest secure ring).
+- **Encrypted robust aggregation**: comparisons, sorting networks and
+  selection by score compile the median, the trimmed mean, Krum and
+  Multi-Krum on ciphertexts, with interactive refreshes under threshold CKKS.
+- **Plaintext references**: Krum, Multi-Krum, median, trimmed mean, FLAME,
+  FoolsGold, FedProx and FedAvgM, and four client attacks.
+- **Built-in benchmarking**: every phase (key generation, encryption,
+  aggregation, refresh, decryption, upload size, accuracy) is logged and
+  exported to CSV.
+- **Use cases as examples**: non-IID CIFAR-10, cross-silo census data with an
+  encrypted fairness metric, robust aggregation, scaling (see Examples).
 
 ## Architecture
 
 ```
-┌─────────────────┬──────────────────┬─────────────────┐
-│   Federated     │    Byzantine     │   Homomorphic   │
-│   Learning      │    Robustness    │   Encryption    │
-├─────────────────┼──────────────────┼─────────────────┤
-│ • FedAvg        │ • Krum/MultiKrum │ • CKKS          │
-│ • FedProx       │ • FLAME          │ • BFV/BGV       │
-│ • Client        │ • FoolsGold      │ • Threshold FHE │
-│   Sampling      │ • Trimmed Mean   │ • OpenFHE       │
-└─────────────────┴──────────────────┴─────────────────┘
+cryptfed/
+├── __init__.py     CrypTFed orchestrator: setup, rounds, decryptions, evaluation
+├── core/           clients, server, threshold channel and Shamir sharing,
+│                   payloads, protocol state machine, benchmark manager
+├── fhe/            one manager per scheme (CKKS, BFV, BGV, single-key and threshold)
+├── compiler/       rule language, IR, optimisation passes, cost model,
+│                   comparisons and order statistics, encrypted runtime
+├── aggregators/    built-in rules (compiled FedAvg/FedAvgM, SecureKrum)
+│                   and plaintext reference aggregators
+└── data.py         IID, Dirichlet and group splits of a dataset into clients
 ```
 
 ## Security Model
