@@ -209,6 +209,10 @@ def sized_model(num_params, features=16):
 
 
 # ------------------------------------------------------------------ running
+# Session options set from the command line (see parse_args)
+SESSION_OPTIONS = {}
+
+
 def parse_args(description, configs, default_rounds):
     p = argparse.ArgumentParser(description=description)
     p.add_argument('configs', nargs='*', help=f"configurations to run (default: all). One of: {', '.join(configs)}")
@@ -216,7 +220,14 @@ def parse_args(description, configs, default_rounds):
     p.add_argument('--quick', action='store_true', help='a tiny run, to check that everything works')
     p.add_argument('--out', type=Path, default=None, help=f'results directory (default {RESULTS}/<example>)')
     p.add_argument('--list', action='store_true', help='print the configurations and exit')
+    p.add_argument(
+        '--client-workers',
+        type=int,
+        default=1,
+        help='worker processes training the clients in parallel (CrypTFed client_workers)',
+    )
     args = p.parse_args()
+    SESSION_OPTIONS['client_workers'] = args.client_workers
     if args.list:
         print('\n'.join(configs))
         sys.exit(0)
@@ -238,6 +249,8 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
     seed_everything()
     start = time.time()
     cryptfed_kwargs.setdefault('seed', SEED)  # client sampling
+    for key, value in SESSION_OPTIONS.items():
+        cryptfed_kwargs.setdefault(key, value)
     orchestrator = CrypTFed(
         model_fn=model_fn, clients=clients, test_data=test_data, num_rounds=rounds, **cryptfed_kwargs
     )
