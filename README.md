@@ -209,15 +209,17 @@ natural groups such as regions or hospitals).
 | `flame` | Plaintext | Yes (backdoors) | Clustering, clipping and noising (Nguyen et al., 2022) |
 | `fools_gold` | Plaintext | Yes (sybils) | Similarity-based reweighting (Fung et al., 2020) |
 | `custom_aggregation=` | FHE (any scheme) or plaintext | Depends on the rule | Your own rule, compiled (see Custom Aggregations) |
+| `custom_aggregation=` with `median`, `trimmed_mean`, `argmin`/`select` | FHE (CKKS; threshold for deep rules) | Yes, within declared bounds | Coordinate-wise median and trimmed mean, Krum and Multi-Krum on encrypted updates ([examples/robust_aggregation.py](examples/robust_aggregation.py)) |
 
 "Plaintext" aggregators run with `use_fhe=False`, or with `use_fhe=True` and
 `allow_individual_decryption=True` (see the Security Model).
 
 ### Attack Simulations
-- **Sign Flipping**: Negates model updates
-- **Gradient Ascent**: Reverses optimization direction
-- **Random Noise**: Adds Gaussian noise to updates
-- **Label Shuffling**: Corrupts training labels
+Set per client with `FederatedClient(byzantine=True, attack_type=...)`:
+- `sign_flipping`: sends the negated model
+- `gradient_ascent`: trains with a negated learning rate
+- `random_noise`: adds Gaussian noise to the model (`attack_args={"scale": ...}`)
+- `label_shuffling`: trains on shuffled labels
 
 ## Benchmarking & Metrics
 
