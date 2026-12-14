@@ -15,14 +15,7 @@ from .benchmark_manager import BenchmarkManager
 from .federated_client import FederatedClient
 from .threshold_channel import ThresholdChannel, check_threshold, decryption_shares, keygen_shares
 
-try:
-    from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
-
-    STATE_MACHINE_AVAILABLE = True
-except ImportError:
-    STATE_MACHINE_AVAILABLE = False
-    ServerStateMachine = None
-    ServerState = None
+from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
 
 
 class FederatedServer:
@@ -58,10 +51,9 @@ class FederatedServer:
         self.fhe_scheme = fhe_scheme
 
         # Initialize state machine if coordinator provided
-        if protocol_coordinator and STATE_MACHINE_AVAILABLE:
+        self.state_machine: Optional[ServerStateMachine] = None
+        if protocol_coordinator:
             self.state_machine = protocol_coordinator.register_server()
-        else:
-            self.state_machine = None
 
         if self.crypto_setting == "threshold" and "threshold" not in self.fhe_scheme:
             raise ValueError(
@@ -74,16 +66,17 @@ class FederatedServer:
 
         self.threshold_parties = threshold_parties
         # t of the threshold_parties key holders decrypt (default: all of them)
-        self.decryption_threshold = None
+        self.decryption_threshold: Optional[int] = None
         self.threshold_sharing = threshold_sharing
         if self.crypto_setting == "threshold":
             self.decryption_threshold = check_threshold(threshold_parties, decryption_threshold, threshold_sharing)
         elif decryption_threshold is not None:
             raise ValueError("decryption_threshold only applies to crypto_setting='threshold'.")
-        self.key_holders = []  # Clients holding a secret key share (threshold mode)
-        self.threshold_channel = None
-        self.all_clients = []  # Store reference to all clients
+        self.key_holders: List[FederatedClient] = []  # clients holding a secret key share (threshold mode)
+        self.threshold_channel: Optional[ThresholdChannel] = None
+        self.all_clients: List[FederatedClient] = []
         # Allow an external BenchmarkManager to be supplied (useful for tests/plots)
+        self.benchmark_manager: Optional[BenchmarkManager]
         if benchmark_manager is not None:
             self.benchmark_manager = benchmark_manager
         else:
@@ -94,15 +87,18 @@ class FederatedServer:
         self.y_test = y_test
         self._model_for_eval = model_fn() if x_test is not None else None
 
-        self.fhe_manager = None
+        # Typed Any: the attributes the server uses (cc, slot_count,
+        # quantization_scale, ...) depend on the scheme's manager class.
+        self.fhe_manager: Any = None
         if self.use_fhe:
             if self.fhe_scheme not in fhe_manager_registry:
                 raise ValueError(f"Unknown FHE scheme: '{self.fhe_scheme}'.")
-            fhe_manager_class = fhe_manager_registry.get(self.fhe_scheme)
-            fhe_manager_init_args = {'benchmark_manager': self.benchmark_manager}
+            fhe_manager_class = fhe_manager_registry[self.fhe_scheme]
+            fhe_manager_init_args: Dict[str, Any] = {'benchmark_manager': self.benchmark_manager}
             if self.fhe_scheme in ["threshold_bfv", "threshold_bgv", "threshold_ckks"]:
                 # OpenFHE's noise estimates count the parties of the key generation
-                n, t, sharing = self.threshold_parties, self.decryption_threshold, self.threshold_sharing
+                n, sharing = self.threshold_parties, self.threshold_sharing
+                t = self.decryption_threshold or n  # always set in threshold mode
                 fhe_manager_init_args['threshold'] = max(keygen_shares(n, t, sharing), decryption_shares(n, t, sharing))
             self.fhe_manager = fhe_manager_class(**fhe_manager_init_args)
             if 'threshold' in self.fhe_scheme:
@@ -114,9 +110,9 @@ class FederatedServer:
                 raise ValueError("Pass either custom_aggregation or aggregator_name/aggregator_args, not both.")
             from ..aggregators.compiled_aggregator import CompiledAggregator
 
-            aggregator_class = CompiledAggregator
+            aggregator_class: Any = CompiledAggregator
             aggregator_name = f"custom:{getattr(custom_aggregation, 'name', 'aggregation')}"
-            self.aggregator = CompiledAggregator(custom_aggregation, benchmark_manager=self.benchmark_manager)
+            self.aggregator: Any = CompiledAggregator(custom_aggregation, benchmark_manager=self.benchmark_manager)
         else:
             if aggregator_name == "auto":
                 aggregator_name = "fedavg" if self.use_fhe else "plaintext_fedavg"
@@ -146,7 +142,7 @@ class FederatedServer:
         else:
             logging.getLogger(__name__).info("Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
         self._model_template = model_fn()
-        self.encrypted_global_model = None  # The server's main state
+        self.encrypted_global_model: Any = None  # The server's main state
         # The encrypted global model holds `divisor * model`. Integer schemes
         # cannot divide homomorphically, so their weighted sum is normalised by
         # whoever decrypts it; every other path leaves the divisor at 1.
@@ -435,7 +431,7 @@ class FederatedServer:
             pos += layer.size
         return out
 
-    def get_public_context(self) -> dict:
+    def get_public_context(self) -> Optional[dict]:
         """What clients need to encrypt: the context (and, single-key, the public key)."""
         if not self.use_fhe:
             return None

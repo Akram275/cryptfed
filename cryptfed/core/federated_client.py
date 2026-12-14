@@ -16,14 +16,7 @@ import random
 import os
 import zlib
 
-try:
-    from .protocol_state import ClientStateMachine, ClientState
-
-    STATE_MACHINE_AVAILABLE = True
-except ImportError:
-    STATE_MACHINE_AVAILABLE = False
-    ClientStateMachine = None
-    ClientState = None
+from .protocol_state import ClientStateMachine, ClientState
 
 ATTACK_TYPES = ('sign_flipping', 'random_noise', 'gradient_ascent', 'label_shuffling')
 
@@ -126,7 +119,7 @@ class FederatedClient:
         self.proximal_mu = proximal_mu
 
         # State machine (will be set by orchestrator if enabled)
-        self.state_machine = None
+        self.state_machine: Optional[ClientStateMachine] = None
 
         # State for Threshold Cryptography: the key shares this client holds,
         # by share index (one share per key holder with an n-of-n threshold,
