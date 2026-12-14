@@ -44,7 +44,7 @@ def configure_logging(level=logging.INFO):
 
 
 from .core.federated_client import FederatedClient
-from typing import List, Callable, Tuple, Dict, Any
+from typing import List, Callable, Tuple, Dict, Any, Optional
 
 __all__ = [
     "CrypTFed",
@@ -81,7 +81,7 @@ class CrypTFed:
         crypto_setting: str = "single_key",
         threshold_parties: int = 3,
         aggregator_name: str = "auto",
-        aggregator_args: Dict = None,
+        aggregator_args: Optional[Dict] = None,
         use_fhe: bool = True,
         fhe_scheme: str = "ckks",
         num_rounds: int = 3,
@@ -90,9 +90,9 @@ class CrypTFed:
         benchmark_manager: object = None,
         allow_individual_decryption: bool = False,
         custom_aggregation: Any = None,
-        decryption_threshold: int = None,
+        decryption_threshold: Optional[int] = None,
         threshold_sharing: str = "shamir",
-        seed: int = None,
+        seed: Optional[int] = None,
     ):
         """
         Args:
@@ -244,7 +244,10 @@ class CrypTFed:
         return [self.clients[0]]
 
     def _decrypt_and_reconstruct(
-        self, encrypted_model: List[Any], clients_for_decryption: List[FederatedClient] = None, divisor: float = 1.0
+        self,
+        encrypted_model: List[Any],
+        clients_for_decryption: Optional[List[FederatedClient]] = None,
+        divisor: float = 1.0,
     ) -> np.ndarray:
         """
         The main decryption and reconstruction entry point, managed by the orchestrator.

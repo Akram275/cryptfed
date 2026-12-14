@@ -116,7 +116,7 @@ class BenchmarkManager:
         profile: BenchmarkProfile,
         trigger: str = 'round_end',
         unit: str = '',
-        requires: List[str] = None,
+        requires: Optional[List[str]] = None,
         **kwargs,
     ):
         """Register a custom metric function to be evaluated automatically.

@@ -67,12 +67,12 @@ class FederatedClient:
         verbose: int = 0,
         chunking_strategy: str = 'flatten',
         byzantine: bool = False,
-        attack_type: str = None,
-        attack_args: Dict = None,
-        deterministic_seed: int = None,
+        attack_type: Optional[str] = None,
+        attack_args: Optional[Dict] = None,
+        deterministic_seed: Optional[int] = None,
         use_payload_mode: bool = False,
-        validation_data: Tuple = None,
-        custom_metrics_fn: Callable = None,
+        validation_data: Optional[Tuple] = None,
+        custom_metrics_fn: Optional[Callable] = None,
         proximal_mu: float = 0.0,
     ):
         self.client_id = client_id

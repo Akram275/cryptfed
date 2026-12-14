@@ -70,7 +70,7 @@ class SecureKrum(BaseAggregator):
         weights: List[float],
         cc: Any = None,
         slot_count: int = 0,
-        decrypt_fn: Callable[[List[Any]], List[np.ndarray]] = None,
+        decrypt_fn: Optional[Callable[[List[Any]], List[np.ndarray]]] = None,
         **kwargs,
     ) -> List[Any]:
         """

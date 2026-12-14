@@ -8,7 +8,7 @@ sensitive attribute). make_clients turns a split into FederatedClient objects.
     clients = make_clients(x_train, y_train, parts, model_fn, local_epochs=1)
 """
 
-from typing import Callable, Dict, Hashable, List, Sequence
+from typing import Callable, Dict, Hashable, List, Sequence, Optional
 
 import numpy as np
 
@@ -60,7 +60,7 @@ def dirichlet_split(
     )
 
 
-def group_split(groups: Sequence[Hashable], order: Sequence[Hashable] = None) -> Dict[Hashable, np.ndarray]:
+def group_split(groups: Sequence[Hashable], order: Optional[Sequence[Hashable]] = None) -> Dict[Hashable, np.ndarray]:
     """Natural split: one client per value of `groups` (a hospital, a region,
     a writer...). Returns {group: indices}, in the order given or sorted."""
     groups = np.asarray(groups)

@@ -40,16 +40,16 @@ class FederatedServer:
         crypto_setting: str = "single_key",
         threshold_parties: int = 3,
         aggregator_name: str = "auto",
-        aggregator_args: Dict = None,
+        aggregator_args: Optional[Dict] = None,
         use_fhe: bool = True,
         fhe_scheme: str = "ckks",
         enable_benchmarking: bool = True,
         decryption_threshold: Optional[int] = None,
         threshold_sharing: str = "shamir",
-        benchmark_manager: 'BenchmarkManager' = None,
+        benchmark_manager: Optional['BenchmarkManager'] = None,
         x_test: np.ndarray = None,
         y_test: np.ndarray = None,
-        protocol_coordinator: 'ProtocolCoordinator' = None,
+        protocol_coordinator: Optional['ProtocolCoordinator'] = None,
         custom_aggregation: Any = None,
     ):
 
@@ -162,7 +162,7 @@ class FederatedServer:
         """Number of parameters of the model."""
         return int(sum(w.size for w in self._model_template.get_weights()))
 
-    def prepare_compiled_aggregation(self, clients_per_round: int, weights: List[float] = None):
+    def prepare_compiled_aggregation(self, clients_per_round: int, weights: Optional[List[float]] = None):
         """Compile a custom aggregation and size the FHE context for it (before keys exist)."""
         return self.aggregator.prepare(
             clients_per_round, self.model_size, self.fhe_manager if self.use_fhe else None, weights=weights
@@ -275,9 +275,9 @@ class FederatedServer:
     def aggregate_and_update(
         self,
         client_payloads: List[tuple],
-        client_ids: List[str] = None,
+        client_ids: Optional[List[str]] = None,
         global_model: np.ndarray = None,
-        decrypt_fn: Callable = None,
+        decrypt_fn: Optional[Callable] = None,
     ):
         """Securely aggregates client models and updates the internal encrypted global model state.
 

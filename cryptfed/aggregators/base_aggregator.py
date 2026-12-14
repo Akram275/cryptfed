@@ -2,7 +2,6 @@
 
 from abc import ABC, abstractmethod
 from typing import List, Any
-import numpy as np
 
 
 class BaseAggregator(ABC):

@@ -618,7 +618,7 @@ class Aggregation:
 
 
 def aggregation(
-    fn: Callable = None,
+    fn: Optional[Callable] = None,
     *,
     metrics: Optional[Dict[str, str]] = None,
     name: Optional[str] = None,

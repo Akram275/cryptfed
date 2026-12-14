@@ -96,7 +96,7 @@ class FoolsGold(BaseAggregator):
         self,
         updates: List[np.ndarray],
         weights: List[float],
-        client_ids: List[str] = None,
+        client_ids: Optional[List[str]] = None,
         global_model: np.ndarray = None,
         **kwargs,
     ) -> np.ndarray:
