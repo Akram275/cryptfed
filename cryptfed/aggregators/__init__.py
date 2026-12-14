@@ -22,6 +22,7 @@ from .fools_gold import FoolsGold
 # FHE aggregators need openfhe and openfhe_numpy
 FHE_AVAILABLE = True
 try:
+    from .fedavg import FedAvg
     from .fed_avg_momentum import FedAvgMomentum
     from .secure_ckks_fedavg import SecureCkksFedAvg
     from .secure_integer_fedavg import SecureIntegerFedAvg
@@ -29,6 +30,7 @@ try:
 except ImportError as e:
     warnings.warn(f"FHE aggregators are not available ({e}); only plaintext federated "
                   "learning will work. Install openfhe and openfhe-numpy.")
+    FedAvg = None
     FedAvgMomentum = None
     SecureCkksFedAvg = None
     SecureIntegerFedAvg = None
@@ -51,8 +53,11 @@ aggregator_registry = {
 # Aggregators that work on ciphertexts
 if FHE_AVAILABLE:
     aggregator_registry.update({
-        "ckks_fedavg": SecureCkksFedAvg,
-        "integer_fedavg": SecureIntegerFedAvg,
-        "fedavgm": FedAvgMomentum,  # CKKS only (see FedAvgMomentum.supported_schemes)
+        # Weighted FedAvg, compiled for the scheme (the scheme-specific names
+        # are kept for compatibility).
+        "fedavg": FedAvg,
+        "ckks_fedavg": FedAvg,
+        "integer_fedavg": FedAvg,
+        "fedavgm": FedAvgMomentum,
         "secure_krum": SecureKrum,
     })

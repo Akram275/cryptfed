@@ -106,9 +106,7 @@ class FederatedServer:
             self.aggregator = CompiledAggregator(custom_aggregation, benchmark_manager=self.benchmark_manager)
         else:
             if aggregator_name == "auto":
-                if not self.use_fhe: aggregator_name = "plaintext_fedavg"
-                elif "ckks" in self.fhe_scheme: aggregator_name = "ckks_fedavg"
-                else: aggregator_name = "integer_fedavg"
+                aggregator_name = "fedavg" if self.use_fhe else "plaintext_fedavg"
 
             aggregator_class = aggregator_registry.get(aggregator_name)
 
@@ -259,7 +257,9 @@ class FederatedServer:
         decryption service run by the clients' decryption parties.
         """
         if not client_payloads: return
-        
+        if getattr(self.aggregator, 'is_compiled', False):
+            return self._aggregate_compiled_payloads(client_payloads, client_ids, global_model)
+
         # State: BROADCASTING_MODEL/IDLE -> RECEIVING_UPDATES -> AGGREGATING_UPDATES
         if self.state_machine:
             current = self.state_machine.current_state
@@ -324,6 +324,26 @@ class FederatedServer:
                 # This is just placeholder to show where metrics would be collected
                 pass
     
+    def _aggregate_compiled_payloads(self, client_payloads, client_ids=None, global_model=None):
+        """aggregate_and_update for a compiled aggregator (e.g. the built-in FedAvg).
+
+        Takes (update, weight) pairs like the other aggregators. Rules reading
+        client metrics need payloads and go through CrypTFed instead. A divisor
+        from divide_at_decryption is left in pending_divisor for the decryptors.
+        """
+        if self.aggregator.metrics:
+            raise ValueError("This aggregation reads client metrics: run it through CrypTFed, which "
+                             "collects them from the clients' payloads.")
+        updates, weights = zip(*client_payloads)
+        ids = list(client_ids) if client_ids else [f"client_{i}" for i in range(len(updates))]
+        program = self.aggregator.setup_program
+        if global_model is not None and (program is None or program.uses_global_model):
+            if self.use_fhe:
+                global_model = self.fhe_manager.encrypt(self.fhe_manager.split_vector(global_model), "global_model")
+            else:
+                global_model = np.asarray(global_model, dtype=np.float64)
+        self.aggregate_compiled(list(updates), list(weights), ids, [{} for _ in updates], global_model)
+
     def aggregate_compiled(self, models: List[Any], weights: List[float], client_ids: List[str],
                            metrics: List[Dict[str, Any]], global_model: Any = None):
         """Run a compiled custom aggregation and make its result the global model."""

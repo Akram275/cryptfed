@@ -56,11 +56,14 @@ def test_server_never_receives_a_secret_share(scheme):
 def test_joint_relinearization_key_supports_products(scheme):
     orch = _session(scheme)
     m, cc = orch.server.fhe_manager, orch.server.fhe_manager.cc
-    x = np.array([0.5, -1.0, 1.25, 0.25])  # x^2 * 2^32 stays below p/2
+    # The context is sized for the session's FedAvg, so scale x for x^2 at
+    # scale^2 to stay below p/4.
+    x = np.array([0.5, -1.0, 1.25, 0.25])
+    x *= np.sqrt(m.plaintext_modulus / 4) / m.quantization_scale / np.abs(x).max()
     ct = m.encrypt(m.split_vector(x), "c")[0]
     prod = cc.EvalMult(ct, ct)
     out = orch._decrypt_and_reconstruct([prod], orch.server.key_holders)[:4]
-    # Product of two values at scale 2^16 comes back at scale 2^32.
+    # Product of two values at scale s comes back at scale s^2 (decryption removes one s).
     np.testing.assert_allclose(out / m.quantization_scale, x * x, atol=1e-3)
 
 
