@@ -446,14 +446,15 @@ natural groups such as regions or hospitals).
 
 ### FHE Schemes
 - **CKKS**: Approximate arithmetic for real numbers
-- **BFV/BGV**: Exact arithmetic on fixed-point encoded values (scale 2^16; with the built-in FedAvg values must stay within +-64 so that weighted sums cannot wrap around, a custom aggregation sizes the plaintext modulus for its own `value_bound`)
+- **BFV/BGV**: Exact arithmetic on fixed-point encoded values (up to 16 fractional bits). Every aggregation, the built-in FedAvg included, sizes the plaintext modulus for its own `value_bound` (8 by default for FedAvg: pass `aggregator_args={"value_bound": ...}` for models with larger weights)
 - **Threshold variants**: Dealer-free multiparty keys; decryption by any `decryption_threshold` of the key holders
 
 ### Aggregation Methods
 | `aggregator_name` | Runs on | Byzantine robust | Description |
 |-------------------|---------|------------------|-------------|
-| `auto` | FHE: `ckks_fedavg` (CKKS) or `integer_fedavg` (BFV/BGV); plaintext: `plaintext_fedavg` | No | Weighted federated averaging |
-| `fedavgm` | FHE (CKKS) or plaintext | No | FedAvg with server momentum |
+| `auto` | FHE: `fedavg`; plaintext: `plaintext_fedavg` | No | Weighted federated averaging |
+| `fedavg` (also `ckks_fedavg`, `integer_fedavg`) | FHE (any scheme) or plaintext | No | Weighted FedAvg, compiled like a custom rule: depth 1, context sized for it |
+| `fedavgm` | FHE (any scheme) or plaintext | No | FedAvg with server momentum |
 | `fed_prox` | Plaintext | No | FedProx: proximal term on clients (`proximal_mu` also works with any aggregator) |
 | `secure_krum` | FHE (CKKS) | Yes | Krum on encrypted updates; decryptors learn pairwise distances |
 | `krum`, `multi_krum` | Plaintext | Yes | Distance-based selection (Blanchard et al., 2017) |

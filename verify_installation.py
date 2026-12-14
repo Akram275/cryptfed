@@ -29,8 +29,8 @@ def verify_installation():
             print("✓ FHE functionality: AVAILABLE")
             
             # Count FHE aggregators
-            fhe_count = sum(1 for name in aggregator_registry.keys() 
-                          if any(keyword in name.lower() for keyword in ['ckks', 'secure', 'integer', 'fedavgm']))
+            fhe_count = sum(1 for name in aggregator_registry.keys()
+                            if name in ('fedavg', 'fedavgm') or 'secure' in name)
             print(f"✓ FHE aggregators: {fhe_count} available")
             
         else:
