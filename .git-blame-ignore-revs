@@ -1,0 +1,9 @@
+# Formatting-only commits, skipped by git blame:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+904672d8049ad88be985dfd6401ab0661a5c95b9  # Format examples with black
+6adbd81cf7c66204945a7ffc44ad6985c95a3fa6  # Format tests with black
+f173579f1a329e1c3b798bb538dcaf6c6dd13fa6  # Format cryptfed/__init__.py with black
+c117342d4081db5d7592457d22eec70df77319ee  # Format cryptfed/fhe with black
+9409f81102d333f8400d44c86267049ff8b013cc  # Format cryptfed/aggregators with black
+9d0ee135b9afa13fdddbeaf8f857d2f7283f412e  # Format cryptfed/core with black
+a215b8c647ed944d514f156ead3f4fd35029fc35  # Format cryptfed/compiler with black
