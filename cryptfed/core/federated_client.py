@@ -205,9 +205,6 @@ class FederatedClient:
             except ImportError:
                 pass
 
-        # Set environment variables for determinism
-        os.environ['PYTHONHASHSEED'] = str(seed)
-
     def connect_to_fhe_service(self, fhe_manager):
         """Connect to FHE service - legacy method for compatibility."""
         self.connect_to_server({}, fhe_manager)
