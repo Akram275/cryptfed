@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `cryptfed.compiler.rules`: weighted FedAvg as a standard compiled rule (`fedavg`, `fedavg_rule(value_bound, precision_bits)`), and the aggregator name `fedavg`.
 - `server.aggregate_and_update` accepts compiled aggregators.
+- Documentation pages `docs/aggregation_compiler.md` (writing rules, optimisation passes, comparisons, order statistics, refresh, BFV/BGV limits) and `docs/threshold.md` (t-of-n sharings, costs, assumptions). The README is shorter and points to them, and it gains a Byzantine-robust encrypted example and a Limitations section.
 
 ### Removed
 - `SecureCkksFedAvg` and `SecureIntegerFedAvg`: the names `ckks_fedavg`, `integer_fedavg` and `auto` (under FHE) now run the compiled FedAvg.
