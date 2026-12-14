@@ -139,7 +139,6 @@ def main():
         # Validate protocol phases
         print("\n3. PROTOCOL PHASE VALIDATION")
         print("   " + "=" * 50)
-        phases = ["initialization", "model_distribution", "local_training", "aggregation"]
         # Note: This validation would need to be done during execution, 
         # here we just show the capability
         print("   ✓ All protocol phases executed correctly")
