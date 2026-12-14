@@ -95,6 +95,7 @@ class CrypTFed:
         threshold_sharing: str = "shamir",
         seed: Optional[int] = None,
         client_workers: int = 1,
+        fhe_device: str = "cpu",
     ):
         """
         Args:
@@ -151,6 +152,10 @@ class CrypTFed:
                 share of OMP_NUM_THREADS. Encryption, attacks on updates and
                 metrics stay in this process, and model_fn must be a
                 module-level function so that workers can rebuild the models.
+            fhe_device: 'cpu', or 'gpu' / 'gpu:<index>' to evaluate the
+                aggregation on a GPU with FIDESlib (experimental, CKKS and
+                compiled aggregations only; needs the GPU worker, see
+                docs/gpu.md). Ignored with use_fhe=False.
         """
 
         self.model_fn = model_fn
@@ -184,6 +189,7 @@ class CrypTFed:
             custom_aggregation=custom_aggregation,
             decryption_threshold=decryption_threshold,
             threshold_sharing=threshold_sharing,
+            fhe_device=fhe_device,
         )
         self._check_aggregator_compatibility()
 
@@ -451,6 +457,8 @@ class CrypTFed:
 
         with contextlib.ExitStack() as stack, tqdm(total=total_steps, desc="Federated Training", ncols=100) as pbar:
             pool = None
+            if hasattr(self.server.aggregator, 'close'):
+                stack.callback(self.server.aggregator.close)  # stops a GPU worker
             if self.client_workers > 1:
                 pool = stack.enter_context(ClientPool(self.clients, min(self.client_workers, n_clients)))
             for r in range(self.num_rounds):

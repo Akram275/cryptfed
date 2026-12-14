@@ -44,6 +44,7 @@ class FederatedServer:
         y_test: np.ndarray = None,
         protocol_coordinator: Optional['ProtocolCoordinator'] = None,
         custom_aggregation: Any = None,
+        fhe_device: str = "cpu",
     ):
 
         self.use_fhe = use_fhe
@@ -135,6 +136,17 @@ class FederatedServer:
                 f"Aggregator '{aggregator_name}' supports the schemes {sorted(supported)} "
                 f"under FHE, not '{self.fhe_scheme}'."
             )
+        from ..compiler.gpu import parse_device
+
+        parse_device(fhe_device)  # validates the spelling
+        self.fhe_device = fhe_device
+        if self.use_fhe and fhe_device != "cpu":
+            if not getattr(self.aggregator, 'is_compiled', False) or 'ckks' not in self.fhe_scheme:
+                raise ValueError(
+                    f"fhe_device={fhe_device!r} evaluates compiled aggregations (custom rules and the built-in "
+                    f"FedAvg) under CKKS; aggregator '{aggregator_name}' with '{self.fhe_scheme}' runs on the CPU."
+                )
+            self.aggregator.set_device(fhe_device)
         if self.use_fhe:
             logging.getLogger(__name__).info(
                 f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}."
