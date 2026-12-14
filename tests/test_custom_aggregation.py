@@ -236,3 +236,38 @@ def test_custom_aggregation_configuration_errors(test_data):
             test_data=test_data,
             custom_aggregation=lambda r: r.clients[0].model,
         )
+
+
+@pytest.mark.parametrize("scheme", ["ckks", "bfv"])
+def test_rounds_with_the_same_clients_reuse_the_program(test_data, scheme, monkeypatch):
+    from cryptfed.aggregators.compiled_aggregator import CompiledAggregator
+
+    orchestrator, cached = _run(
+        test_data, rounds=3, fhe_scheme=scheme, custom_aggregation=normalised_trust if scheme == 'ckks' else fedavg
+    )
+    assert orchestrator.server.aggregator.last_stats['compile_cached']
+    monkeypatch.setattr(CompiledAggregator, 'PROGRAM_CACHE_SIZE', 0)
+    orchestrator, fresh = _run(
+        test_data, rounds=3, fhe_scheme=scheme, custom_aggregation=normalised_trust if scheme == 'ckks' else fedavg
+    )
+    assert not orchestrator.server.aggregator.last_stats['compile_cached']
+    np.testing.assert_allclose(_flat(cached), _flat(fresh), atol=1e-4)
+
+
+def test_rounds_with_other_weights_compile_again(test_data):
+    clients = make_clients(3, deterministic_seed=1)
+    orchestrator = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=test_data,
+        num_rounds=1,
+        fhe_scheme='ckks',
+        custom_aggregation=fedavg,
+        enable_benchmarking=False,
+    )
+    orchestrator.run()
+    aggregator = orchestrator.server.aggregator
+    _, first = aggregator._program_for(3, 4, dict(weights=[1, 2, 3], client_ids=None, metric_values=[{}] * 3))
+    _, again = aggregator._program_for(3, 4, dict(weights=[1, 2, 3], client_ids=None, metric_values=[{}] * 3))
+    _, other = aggregator._program_for(3, 4, dict(weights=[1, 2, 4], client_ids=None, metric_values=[{}] * 3))
+    assert (first, again, other) == (False, True, False)
