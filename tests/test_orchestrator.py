@@ -165,9 +165,9 @@ def _sampled_ids(test_data, use_fhe, seed=5, rounds=3):
     for c in clients:
         original = c.execute_training_round
 
-        def wrapped(weights, _c=c, _f=original):
+        def wrapped(weights, *args, _c=c, _f=original, **kwargs):
             trained.append(_c.client_id)
-            return _f(weights)
+            return _f(weights, *args, **kwargs)
 
         c.execute_training_round = wrapped
     CrypTFed(
