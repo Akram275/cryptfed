@@ -107,78 +107,33 @@ prints the states and transitions of a session.
 
 ## Installation
 
-### Prerequisites
-- Linux x86_64 with glibc 2.34 or newer (e.g. Ubuntu 22.04+), and CPython 3.10 or 3.12:
-  `openfhe-numpy` publishes wheels only for these, so `pip install` fails elsewhere
-  (macOS, Windows, Python 3.11 or 3.13) unless OpenFHE is built from source.
-- OpenFHE 1.5.x (`openfhe` and `openfhe-numpy` 1.5.1, installed automatically). The
-  compiler's CKKS limits were measured on this version, so newer releases are not
-  accepted until they have been checked.
-- TensorFlow 2.8+
-- Git
+**Requirements.** Linux x86_64 with glibc 2.34 or newer (e.g. Ubuntu 22.04+) and
+CPython 3.10 or 3.12: `openfhe-numpy` publishes wheels only for these, so
+`pip install` fails elsewhere (macOS, Windows, Python 3.11 or 3.13) unless
+OpenFHE is built from source. OpenFHE is pinned to 1.5.x (installed
+automatically), the version on which the compiler's CKKS limits were measured.
 
-### Install from Source (Only Option Currently)
 ```bash
-# Clone the repository
 git clone https://github.com/Akram275/cryptfed.git
 cd cryptfed
-
-# Create and activate virtual environment
-python3 -m venv venv
-source venv/bin/activate
-
-# Install CrypTFed with all dependencies
-pip install -e .
+python3 -m venv venv && source venv/bin/activate
+pip install -e .                    # TensorFlow, OpenFHE and the other dependencies
+python verify_installation.py       # checks that the FHE schemes load
 ```
 
-`pip install -e .` makes `cryptfed` importable from the virtual environment, and
-the `openfhe` wheels from PyPI locate their own shared libraries.
+TensorFlow needs a CPU with AVX. Elsewhere, CrypTFed runs on Keras 3 with the
+PyTorch backend: `pip install keras torch` and `export KERAS_BACKEND=torch`
+(the library only uses the Keras model API).
 
-### Alternative: Manual Environment Setup
-Without an editable install, or with an OpenFHE built from source whose
-libraries are not on the loader path:
-```bash
-source set_pythonpath.sh   # adds the repo to PYTHONPATH and openfhe/lib to LD_LIBRARY_PATH
-```
+**Troubleshooting.** If `import openfhe` fails with a missing shared library
+(`libOPENFHE*.so`), typically with an OpenFHE built from source, run
+`source set_pythonpath.sh`, which adds the repository to `PYTHONPATH` and the
+OpenFHE libraries to `LD_LIBRARY_PATH`. Without OpenFHE the package still
+imports, with a warning, and only plaintext sessions work.
 
-### Verifying Installation
-Test that FHE functionality is working:
-```bash
-python3 verify_installation.py
-```
-
-Or quick check:
-```bash
-python3 -c "from cryptfed.aggregators import FHE_AVAILABLE; print('FHE Available:', FHE_AVAILABLE)"
-```
-
-Expected output:
-```
-FHE Available: True
-```
-
-If you see `FHE Available: False`, the OpenFHE shared libraries may not be in your library path. Use the manual environment setup above.
-
-### Troubleshooting
-Common issues and solutions:
-
-**Issue**: `ImportError: libOPENFHEbinfhe.so.1: cannot open shared object file`
-**Solution**: Ensure `LD_LIBRARY_PATH` includes the OpenFHE library directory as shown above.
-
-**Issue**: `ModuleNotFoundError: No module named 'cryptfed'`
-**Solution**: Ensure `PYTHONPATH` includes the CrypTFed root directory.
-
-**Issue**: FHE aggregators not available
-**Solution**: Check that `python -c "import openfhe, openfhe_numpy"` works in the active environment; if the shared libraries are not found, `source set_pythonpath.sh`.
-
-### Running the Tests
-```bash
-pip install pytest
-python -m pytest tests
-```
-The suite runs end-to-end sessions for every scheme. Without TensorFlow (for
-example on CPUs without AVX) it runs on Keras 3 with the PyTorch backend:
-`pip install keras torch`.
+**Tests.** `pip install -e ".[dev]" && python -m pytest tests` runs about 320
+tests, including end-to-end sessions for every scheme (about 10 minutes on 8
+cores).
 
 ## Quick Start
 
