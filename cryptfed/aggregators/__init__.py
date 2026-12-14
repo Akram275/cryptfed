@@ -24,16 +24,12 @@ FHE_AVAILABLE = True
 try:
     from .fedavg import FedAvg
     from .fed_avg_momentum import FedAvgMomentum
-    from .secure_ckks_fedavg import SecureCkksFedAvg
-    from .secure_integer_fedavg import SecureIntegerFedAvg
     from .secure_krum import SecureKrum
 except ImportError as e:
     warnings.warn(f"FHE aggregators are not available ({e}); only plaintext federated "
                   "learning will work. Install openfhe and openfhe-numpy.")
     FedAvg = None
     FedAvgMomentum = None
-    SecureCkksFedAvg = None
-    SecureIntegerFedAvg = None
     SecureKrum = None
     FHE_AVAILABLE = False
 

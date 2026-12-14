@@ -293,13 +293,12 @@ class FederatedServer:
             num_chunks = len(updates[0])
             aggregated_chunks = []
             for i in range(num_chunks):
+                # A user-defined aggregator combining ciphertexts chunk by chunk
+                # (the built-in rules are compiled, see _aggregate_compiled_payloads).
                 chunks_for_this_index = [client_update[i] for client_update in updates]
-                agg_kwargs = {}
-                if "integer" in self.aggregator.__class__.__name__.lower():
-                    agg_kwargs['cc'] = self.fhe_manager.cc
-                    agg_kwargs['vec_len'] = self.fhe_manager.slot_count
-                    agg_kwargs['max_total_weight'] = self.fhe_manager.MAX_TOTAL_WEIGHT
-                aggregated_chunk = self.aggregator.aggregate(chunks_for_this_index, list(weights), **agg_kwargs)
+                aggregated_chunk = self.aggregator.aggregate(chunks_for_this_index, list(weights),
+                                                             cc=self.fhe_manager.cc,
+                                                             vec_len=self.fhe_manager.slot_count)
                 aggregated_chunks.append(aggregated_chunk)
             new_encrypted_model = aggregated_chunks
 
