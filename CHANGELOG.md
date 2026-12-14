@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Final Accuracy` is logged in percent, like `Model Accuracy`.
 
 ### Changed
+- Compiled aggregations reuse a round's program when the clients, their weights and the plaintext metrics repeat (`CompiledAggregator.PROGRAM_CACHE_SIZE` programs are kept), so a session with full participation compiles once instead of every round.
+- The code is formatted with black (120 columns) and passes ruff and mypy; `ruff` replaces `flake8` in the dev extras.
 - The built-in FedAvg (`auto`, `fedavg`, `ckks_fedavg`, `integer_fedavg`) and FedAvgM are compiled rules: the context is sized for them (CKKS: depth 1 on the smallest secure ring instead of depth 2 on ring 32768), FedAvgM now works under BFV and BGV, and BFV/BGV accept model weights up to `value_bound` (8 by default, an aggregator argument) instead of 64.
 - Benchmark profiles match metrics by name and by a few name endings (`profiles_of`) instead of by any shared word, and filtered exports use the same rule. `CSV` timestamps are ISO 8601 and the column order is fixed. matplotlib and seaborn are imported only when a plot is drawn.
 - Threshold key holders keep their additive shares in `FederatedClient.key_shares` (`secret_key_share` remains for a key holder with a single share), or a Shamir share of the key after resharing (`shamir_point`), and `ThresholdChannel` raises `KeyHoldersUnavailable` (a `RuntimeError`) instead of `ValueError` when too few key holders take part.
