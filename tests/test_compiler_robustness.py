@@ -7,7 +7,7 @@ import pytest
 
 from cryptfed.aggregators.compiled_aggregator import CompiledAggregator
 from cryptfed.compiler import (CompilationError, absolute, aggregation, approx, clip, compile_aggregation,
-                               divide_at_decryption, maximum, mean, norm_sq, poly, sign, sum_slots)
+                               divide_at_decryption, maximum, mean, norm_sq, poly, sign)
 
 RING = dict(ring_for_depth=lambda d: 16384)
 
