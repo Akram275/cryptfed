@@ -6,7 +6,7 @@ holds the shared key pair, in threshold mode the key holders hold shares
 of the joint key and take part in decryptions and refreshes.
 """
 
-from typing import List, Callable, Any, Tuple, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 import time
 import openfhe
@@ -110,7 +110,7 @@ class FederatedClient:
         self.use_payload_mode = use_payload_mode
         self.validation_data = validation_data
         self.custom_metrics_fn = custom_metrics_fn
-        self._payload_config = {}
+        self._payload_config: Dict[str, Dict[str, Any]] = {}
         self._prev_global_weights = None
 
         # FedProx proximal term (mu/2) ||w - w_global||^2; 0 disables it.
@@ -564,7 +564,7 @@ class FederatedClient:
         builder.add_model_update(model_data, encrypted=is_encrypted)
 
         # Determine extra metrics to add (even if no validation data is provided)
-        extra_metrics = {}
+        extra_metrics: Dict[str, Any] = {}
         if self.custom_metrics_fn is not None:
             # Pass model, validation data, and previous weights as context
             prev_weights = getattr(self, '_prev_global_weights', None)

@@ -18,6 +18,7 @@ reached worse graphs, so they are not included.
 
 import heapq
 import math
+from typing import Any, Dict
 
 import numpy as np
 from numpy.polynomial import polynomial as npp
@@ -423,7 +424,8 @@ def place_refresh(G, roots, context_depth: int):
 
     # longest chain of levels from (after) n to an output, and to the next
     # barrier (the end of a polynomial step, see compare.py)
-    tail, stage = {}, {}
+    tail: Dict[int, Any] = {}
+    stage: Dict[int, Any] = {}
     for n in reversed(order):
         tail[n] = max((tail[u] + levels_of(u) for u in users.get(n, ())), default=0)
         stage[n] = max((levels_of(u) + (0 if G.op(u) == 'barrier' else stage[u]) for u in users.get(n, ())), default=0)

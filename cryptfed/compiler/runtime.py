@@ -41,7 +41,7 @@ def execute(
     vector root and a single ciphertext for a scalar root.
     """
     stats = dict(ctct=0, ptct=0, relin=0, sums=0, cheb=0, refresh=0, refresh_rounds=0, refresh_seconds=0.0, seconds=0.0)
-    val = {}  # node -> ('c', float) | ('s', ct, pending) | ('v', [ct], pending)
+    val: Dict[int, Any] = {}  # node -> ('c', float) | ('s', ct, pending) | ('v', [ct], pending)
 
     def relin_node(a):
         kind, x, pend = val[a]

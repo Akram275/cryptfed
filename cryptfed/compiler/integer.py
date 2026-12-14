@@ -98,7 +98,7 @@ def intervals(
     declared with poly(domain=...) / approx are trusted, and so are `domains`
     (e.g. the ranges of polynomial bases, see passes.base_domains)."""
     domains = domains or {}
-    iv = {}
+    iv: Dict[int, Any] = {}
     for n in G.topo(roots):
         op, args, attr = G.nodes[n]
         if op == 'var':
@@ -207,7 +207,7 @@ class IntegerPlan:
 
     def eval_int(self, inputs: Dict[str, Any]):
         """Exact evaluation on Python integers (inputs: integer arrays / ints)."""
-        val = []
+        val: List[Any] = []
         for kind, args, v, shape in self.ops:
             if kind == 'in':
                 x = inputs[v]
@@ -355,7 +355,8 @@ def lower_integer(
         out_bits = max(out_bits, math.ceil(Fraction(m) * s).bit_length() + 1)
 
     # Ciphertext-product depth and noise bits along every path.
-    depth, noise = [], []
+    depth: List[int] = []
+    noise: List[float] = []
     counts = dict(ctct=0, ptct=0, add=0, sums=0)
     for kind, args, v, _shape in ops:
         if kind == 'in':
@@ -502,7 +503,7 @@ def execute_integer(plan: IntegerPlan, bindings: Dict[str, Any], cc: Any, slot_c
 
     stats = dict(ctct=0, ptct=0, sums=0, seconds=0.0)
     t0 = time.perf_counter()
-    val = []
+    val: List[Any] = []
     for kind, args, v, _shape in plan.ops:
         if kind == 'in':
             x = bindings[v]

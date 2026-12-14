@@ -378,7 +378,7 @@ class Graph:
 def refresh_layers(G, root) -> Dict[int, int]:
     """Refresh round of every node: the most refreshes on a path into it. The
     refreshes of one round are independent, so they share one interaction."""
-    layer = {}
+    layer: Dict[int, int] = {}
     for n in G.topo(root):
         args = G.args(n)
         layer[n] = max((layer[a] for a in args), default=0) + (G.op(n) == 'refresh')

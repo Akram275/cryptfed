@@ -27,7 +27,7 @@ diverges at 1.2 M): the domain is a promise about the inputs.
 import functools
 import math
 from math import comb
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
@@ -170,7 +170,7 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
     ranges: value range of every node of the traced graph (domains of nodes
     without a declared one). Returns (new roots, notes)."""
     notes: List[str] = []
-    memo = {}
+    memo: Dict[Any, Any] = {}
 
     def go(n):
         if n in memo:
