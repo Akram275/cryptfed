@@ -149,6 +149,7 @@ class ThresholdChannel:
         for j in range(S):
             joint_public_key = key_holders[drawer[j]].generate_public_key_share(cc, joint_public_key, share_id=j)
             tags.append(joint_public_key.GetKeyTag())
+        assert joint_public_key is not None  # S >= 1 key shares
         joint_tag = joint_public_key.GetKeyTag()
         self.share_distribution_bytes = 0
         for j, holders in enumerate(self.shares):

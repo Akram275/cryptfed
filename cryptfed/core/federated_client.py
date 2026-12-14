@@ -96,7 +96,7 @@ class FederatedClient:
             # server and the decryptors could not reconstruct.
             raise ValueError(f"Unsupported chunking_strategy '{chunking_strategy}'; only 'flatten' is supported.")
         self.chunking_strategy = chunking_strategy
-        self.encryption_service = None
+        self.encryption_service: Any = None  # the session's FHE manager (public view or keyed)
         if byzantine and attack_type not in ATTACK_TYPES:
             # A misspelt attack used to leave the "Byzantine" client honest.
             raise ValueError(
@@ -173,7 +173,7 @@ class FederatedClient:
         ]
         factor = self.local_lr * self.proximal_mu
 
-        class _Proximal(base):
+        class _Proximal(base):  # type: ignore[valid-type,misc]  # the Keras backend's Callback
             def on_train_batch_end(self, batch, logs=None):
                 for variable, global_value in targets:
                     variable.assign((variable.numpy() + factor * global_value) / (1.0 + factor))
@@ -339,6 +339,8 @@ class FederatedClient:
         joint key, and erase the additive share, which is no longer needed."""
         from . import shamir
 
+        if self._shamir is None:
+            raise RuntimeError(f"Client {self.client_id} has not dealt its Shamir shares.")
         if len(self._shamir_received) != num_holders:
             raise RuntimeError(
                 f"Client {self.client_id} received {len(self._shamir_received)} Shamir shares, "
@@ -355,7 +357,7 @@ class FederatedClient:
         set: its Shamir share times its Lagrange coefficient at 0."""
         from . import shamir
 
-        if self._shamir is None or 'share' not in self._shamir:
+        if self._shamir is None or 'share' not in self._shamir or self.shamir_point is None:
             raise RuntimeError(f"Client {self.client_id} does not hold a Shamir key share.")
         key = self._active_keys.get(active_points)
         if key is None:

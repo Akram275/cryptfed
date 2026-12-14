@@ -87,7 +87,7 @@ class CrypTFed:
         num_rounds: int = 3,
         client_sampling_proportion: float = 1.0,
         enable_benchmarking: bool = True,
-        benchmark_manager: object = None,
+        benchmark_manager: Any = None,
         allow_individual_decryption: bool = False,
         custom_aggregation: Any = None,
         decryption_threshold: Optional[int] = None,
@@ -230,6 +230,7 @@ class CrypTFed:
         parties = self._decryption_parties()
         if self.server.crypto_setting == "threshold":
             channel, manager = self.server.threshold_channel, self.server.fhe_manager
+            assert channel is not None  # created with the threshold keys
             return [
                 manager.merge_decryption_shares(channel.collect_decryption_shares(parties, ct)) for ct in ciphertexts
             ]
@@ -266,6 +267,7 @@ class CrypTFed:
         else:
             channel = self.server.threshold_channel
             manager = self.server.fhe_manager
+            assert channel is not None  # created with the threshold keys
             decrypted_padded_chunks = [
                 manager.merge_decryption_shares(channel.collect_decryption_shares(clients_for_decryption, chunk))
                 for chunk in encrypted_model

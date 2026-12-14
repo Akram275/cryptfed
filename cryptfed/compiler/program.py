@@ -539,7 +539,9 @@ def compile_aggregation(
 
         def consider(name, r, info, unsafe, cmp_notes, ctx=None):
             D = max(G.depth(x) for x in r)
-            spare = int(allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, lambda: node_bounds(r))))
+            spare = int(
+                allow_spare and (large_outputs or _last_level_hazard(G, r, D, model_size, lambda: node_bounds(r)))
+            )
             C = max(D + spare, ctx or 0)
             feasible = not unsafe and C <= limit
             try:
