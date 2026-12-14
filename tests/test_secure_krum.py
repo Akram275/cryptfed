@@ -1,4 +1,5 @@
 """Encrypted Krum."""
+
 import numpy as np
 import pytest
 
@@ -15,9 +16,18 @@ def big_model():
 
 def _session(setting, scheme, f=1, n_clients=5):
     clients = make_clients(n_clients, model_fn=big_model)
-    orch = CrypTFed(model_fn=big_model, clients=clients, test_data=(None, None), use_fhe=True,
-                    fhe_scheme=scheme, crypto_setting=setting, threshold_parties=2,
-                    aggregator_name="secure_krum", aggregator_args={"f": f}, num_rounds=1)
+    orch = CrypTFed(
+        model_fn=big_model,
+        clients=clients,
+        test_data=(None, None),
+        use_fhe=True,
+        fhe_scheme=scheme,
+        crypto_setting=setting,
+        threshold_parties=2,
+        aggregator_name="secure_krum",
+        aggregator_args={"f": f},
+        num_rounds=1,
+    )
     orch.setup_session()
     return orch
 
@@ -33,11 +43,11 @@ def test_secure_krum_matches_plaintext_krum_on_whole_updates(setting, scheme):
     # An outlier that only differs in the second ciphertext: per-chunk Krum
     # could pick it for chunk 0.
     outlier = center.copy()
-    outlier[m.chunk_size:] += 5.0
+    outlier[m.chunk_size :] += 5.0
     vectors.append(outlier)
     payloads = [(m.encrypt(m.split_vector(v), f"c{i}"), 100) for i, v in enumerate(vectors)]
 
-    ids = [f"client_{9 - i}" for i in range(len(vectors))]   # sampling order differs from ids
+    ids = [f"client_{9 - i}" for i in range(len(vectors))]  # sampling order differs from ids
     orch.server.aggregate_and_update(payloads, client_ids=ids, decrypt_fn=orch._decrypt_values)
 
     expected = int(np.argmin(krum_scores(pairwise_squared_distances(vectors), 1)))
@@ -45,8 +55,9 @@ def test_secure_krum_matches_plaintext_krum_on_whole_updates(setting, scheme):
     assert orch.server.aggregator.selected_client_id == ids[expected]
     out = orch._decrypt_and_reconstruct(orch.server.get_encrypted_global_model())
     np.testing.assert_allclose(out, vectors[expected], atol=1e-4)
-    np.testing.assert_allclose(orch.server.aggregator.last_distances,
-                               pairwise_squared_distances(vectors), rtol=1e-5, atol=1e-3)
+    np.testing.assert_allclose(
+        orch.server.aggregator.last_distances, pairwise_squared_distances(vectors), rtol=1e-5, atol=1e-3
+    )
 
 
 def test_secure_krum_without_decryptors_raises():
@@ -64,7 +75,14 @@ def test_secure_krum_rejects_integer_schemes():
 
 def test_secure_krum_end_to_end():
     clients = make_clients(5)
-    model = CrypTFed(model_fn=make_model, clients=clients, test_data=(None, None), use_fhe=True,
-                     fhe_scheme="ckks", aggregator_name="secure_krum", aggregator_args={"f": 1},
-                     num_rounds=2).run()
+    model = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=(None, None),
+        use_fhe=True,
+        fhe_scheme="ckks",
+        aggregator_name="secure_krum",
+        aggregator_args={"f": 1},
+        num_rounds=2,
+    ).run()
     assert all(np.all(np.isfinite(w)) for w in model.get_weights())

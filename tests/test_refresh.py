@@ -1,5 +1,6 @@
 """Interactive refresh (threshold CKKS): placement in the compiler, the protocol
 round with the key holders, and rules deeper than one context."""
+
 import random
 
 import numpy as np
@@ -63,18 +64,18 @@ def test_placement_keeps_the_function_and_the_level_contract(ctx):
     assert max(G.depth(n) for n in nodes) <= ctx
     refreshed = [G.args(n)[0] for n in nodes if G.op(n) == 'refresh']
     assert refreshed and all(G.depth(a) <= ctx - REFRESH_SPARE_LEVELS for a in refreshed)
-    assert len(set(refreshed)) == len(refreshed)           # each value refreshed once
+    assert len(set(refreshed)) == len(refreshed)  # each value refreshed once
 
 
 def test_placement_refuses_an_operation_deeper_than_the_budget():
     @aggregation
     def high_degree(r):
-        return approx(np.tanh, r.clients[0].model, domain=(-1, 1), degree=63)   # one Chebyshev series
+        return approx(np.tanh, r.clients[0].model, domain=(-1, 1), degree=63)  # one Chebyshev series
 
     prog = compile_aggregation(high_degree, 1, 10, **RING)
     G = prog.graph
-    assert place_refresh(G, prog.roots, prog.depth - 1) is None      # budget < the series' depth
-    assert place_refresh(G, prog.roots, prog.depth) == prog.roots    # fits: nothing to do
+    assert place_refresh(G, prog.roots, prog.depth - 1) is None  # budget < the series' depth
+    assert place_refresh(G, prog.roots, prog.depth) == prog.roots  # fits: nothing to do
 
 
 def test_refresh_rounds_group_independent_refreshes():
@@ -123,8 +124,7 @@ def _threshold(depth, parties=3):
 
 
 def _decrypt(m, holders, channel, chunks, P):
-    return m.join_chunks([m.merge_decryption_shares(channel.collect_decryption_shares(holders, c))
-                          for c in chunks], P)
+    return m.join_chunks([m.merge_decryption_shares(channel.collect_decryption_shares(holders, c)) for c in chunks], P)
 
 
 def test_encrypted_maximum_of_four_clients_with_refreshes():
@@ -135,8 +135,9 @@ def test_encrypted_maximum_of_four_clients_with_refreshes():
     m, holders, channel = _threshold(prog.context_depth)
     b = _bindings(n, P, seed=1)
     enc = {k: m.encrypt(m.split_vector(v), 'x') for k, v in b.items()}
-    out, _, stats = prog.run_encrypted(m.cc, m.slot_count, enc,
-                                       refresh=lambda cts: channel.refresh(holders, cts, m.joint_public_key))
+    out, _, stats = prog.run_encrypted(
+        m.cc, m.slot_count, enc, refresh=lambda cts: channel.refresh(holders, cts, m.joint_public_key)
+    )
     assert stats['refresh'] == prog.counts['refresh'] and stats['refresh_rounds'] == prog.counts['refresh_rounds']
     plain, _ = prog.run_plain(b)
     dec = _decrypt(m, holders, channel, out, P)
@@ -159,8 +160,14 @@ def test_refresh_needs_every_key_holder():
 # ------------------------------------------------------------------ sessions
 def _run(test_data, **kwargs):
     random.seed(0)
-    orchestrator = CrypTFed(model_fn=make_model, clients=make_clients(3, deterministic_seed=1),
-                            test_data=test_data, num_rounds=1, enable_benchmarking=False, **kwargs)
+    orchestrator = CrypTFed(
+        model_fn=make_model,
+        clients=make_clients(3, deterministic_seed=1),
+        test_data=test_data,
+        num_rounds=1,
+        enable_benchmarking=False,
+        **kwargs,
+    )
     return orchestrator, orchestrator.run()
 
 
@@ -170,8 +177,13 @@ def _flat(model):
 
 def test_coordinate_wise_median_session(test_data):
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=median3)
-    orchestrator, enc = _run(test_data, crypto_setting='threshold', threshold_parties=3,
-                             fhe_scheme='threshold_ckks', custom_aggregation=median3)
+    orchestrator, enc = _run(
+        test_data,
+        crypto_setting='threshold',
+        threshold_parties=3,
+        fhe_scheme='threshold_ckks',
+        custom_aggregation=median3,
+    )
     program = orchestrator.server.aggregator.last_program
     assert program.needs_refresh
     assert orchestrator.server.fhe_manager.mult_depth == program.context_depth
@@ -184,21 +196,30 @@ def test_single_key_session_refuses_a_rule_that_needs_refreshes(test_data):
         _run(test_data, fhe_scheme='ckks', custom_aggregation=median3)
 
 
-
 def test_coordinate_wise_median_session_with_a_key_holder_offline(test_data):
     """2-of-3 threshold: refreshes and decryptions run without one key holder."""
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=median3)
     random.seed(0)
     clients = make_clients(3, deterministic_seed=1)
-    clients[2].online = False     # takes part in key generation only
+    clients[2].online = False  # takes part in key generation only
 
     def refuse(*args, **kwargs):
         raise AssertionError("an offline key holder was asked for a share")
+
     clients[2].get_refresh_shares = clients[2].get_decryption_share = refuse
-    orchestrator = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, num_rounds=1,
-                            enable_benchmarking=False, crypto_setting='threshold', threshold_parties=3,
-                            decryption_threshold=2, fhe_scheme='threshold_ckks', custom_aggregation=median3)
+    orchestrator = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=test_data,
+        num_rounds=1,
+        enable_benchmarking=False,
+        crypto_setting='threshold',
+        threshold_parties=3,
+        decryption_threshold=2,
+        fhe_scheme='threshold_ckks',
+        custom_aggregation=median3,
+    )
     enc = orchestrator.run()
     assert orchestrator.server.aggregator.last_stats['refresh'] > 0
-    assert clients[2].shamir_point is not None      # it holds a Shamir share of the key
+    assert clients[2].shamir_point is not None  # it holds a Shamir share of the key
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)

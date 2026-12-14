@@ -1,10 +1,20 @@
 """Comparisons in the rule language: absolute, sign, minimum, maximum and clip,
 lowered to polynomial circuits by cryptfed.compiler.compare."""
+
 import numpy as np
 import pytest
 
-from cryptfed.compiler import (CompilationError, absolute, aggregation, clip, compile_aggregation, maximum,
-                               minimum, sign, sum_slots)
+from cryptfed.compiler import (
+    CompilationError,
+    absolute,
+    aggregation,
+    clip,
+    compile_aggregation,
+    maximum,
+    minimum,
+    sign,
+    sum_slots,
+)
 from cryptfed.compiler import compare
 from cryptfed.compiler.integer import intervals
 from cryptfed.compiler.passes import base_domains
@@ -43,12 +53,17 @@ def _rules(M):
         s = sum(clip(c.model - g, -M / 4, M / 4, domain=(-2 * M, 2 * M)) for c in r.clients)
         return g + s * (1.0 / len(r.clients))
 
-    return {'l1': (l1, lambda b, n: sum(np.abs(b[f'client{i}.model']) for i in range(n)), M),
-            'max': (largest, lambda b, n: np.maximum(b['client0.model'], b['client1.model']), 2 * M),
-            'min': (smallest, lambda b, n: np.minimum(b['client0.model'], b['client1.model']), 2 * M),
-            'clip': (clipped_mean, lambda b, n: b['global_model'] + sum(
-                np.clip(b[f'client{i}.model'] - b['global_model'], -M / 4, M / 4) for i in range(n)) / n,
-                2.25 * M)}
+    return {
+        'l1': (l1, lambda b, n: sum(np.abs(b[f'client{i}.model']) for i in range(n)), M),
+        'max': (largest, lambda b, n: np.maximum(b['client0.model'], b['client1.model']), 2 * M),
+        'min': (smallest, lambda b, n: np.minimum(b['client0.model'], b['client1.model']), 2 * M),
+        'clip': (
+            clipped_mean,
+            lambda b, n: b['global_model']
+            + sum(np.clip(b[f'client{i}.model'] - b['global_model'], -M / 4, M / 4) for i in range(n)) / n,
+            2.25 * M,
+        ),
+    }
 
 
 # ------------------------------------------------------------------ semantics
@@ -99,6 +114,7 @@ def test_finer_precision_costs_depth():
         @aggregation(value_bound=1.0)
         def a(r):
             return absolute(r.clients[0].model, precision=p)
+
         return compile_aggregation(a, 1, 100, **RING).depth
 
     assert at(1e-2) < at(1e-3) < at(1e-4)
@@ -129,21 +145,19 @@ def test_python_and_numpy_spellings():
     out, _ = compile_aggregation(spelled, 2, 300, **RING).run_plain(b)
     a, c = b['client0.model'], b['client1.model']
     ref = np.abs(a) + np.abs(c) + np.maximum(a, c) + np.minimum(a, 0.5) + np.sign(a)
-    mask = np.abs(a) > 0.02                                  # sign is only exact away from 0
+    mask = np.abs(a) > 0.02  # sign is only exact away from 0
     assert np.max(np.abs(out - ref)[mask]) < 0.02
 
 
 def test_absolute_keeps_zero_padding_for_slot_sums():
     @aggregation(value_bound=1.0)
     def l1_trust(r):
-        return sum(sum_slots(absolute(c.model - r.global_model, domain=(-2, 2))) * 0.01 * c.model
-                   for c in r.clients)
+        return sum(sum_slots(absolute(c.model - r.global_model, domain=(-2, 2))) * 0.01 * c.model for c in r.clients)
 
     b = _clients(2, 100, 1.0)
     prog = compile_aggregation(l1_trust, 2, 100, **RING)
     out, _ = prog.run_plain(b)
-    ref = sum(0.01 * np.abs(b[f'client{i}.model'] - b['global_model']).sum() * b[f'client{i}.model']
-              for i in range(2))
+    ref = sum(0.01 * np.abs(b[f'client{i}.model'] - b['global_model']).sum() * b[f'client{i}.model'] for i in range(2))
     np.testing.assert_allclose(out, ref, atol=0.05 * np.abs(ref).max())
 
 

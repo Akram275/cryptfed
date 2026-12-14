@@ -1,8 +1,7 @@
 import numpy as np
 import pytest
 
-from cryptfed.data import (dirichlet_split, group_split, iid_split, label_distribution,
-                           MIN_CLIENT_SAMPLES)
+from cryptfed.data import dirichlet_split, group_split, iid_split, label_distribution, MIN_CLIENT_SAMPLES
 
 
 def _is_partition(parts, n):
@@ -35,7 +34,7 @@ def test_dirichlet_skew_decreases_with_alpha():
 
     def skew(alpha):
         d = label_distribution(y, dirichlet_split(y, 20, alpha, seed=0))
-        return float(np.mean(np.abs(d - 0.1).sum(1)))     # mean total-variation x2 to uniform
+        return float(np.mean(np.abs(d - 0.1).sum(1)))  # mean total-variation x2 to uniform
 
     assert skew(0.1) > skew(1.0) > skew(100.0)
     assert skew(100.0) < 0.2

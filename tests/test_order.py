@@ -1,5 +1,6 @@
 """Order statistics over clients (sort, order_stat, median, trimmed_mean,
 max_of, min_of): networks, semantics against numpy, and a threshold session."""
+
 import itertools
 import random
 
@@ -8,8 +9,20 @@ import pytest
 
 from conftest import make_clients, make_model
 from cryptfed import CrypTFed
-from cryptfed.compiler import (CompilationError, aggregation, compile_aggregation, max_of, maximum, median,
-                               min_of, minimum, norm_sq, order_stat, sort, trimmed_mean)
+from cryptfed.compiler import (
+    CompilationError,
+    aggregation,
+    compile_aggregation,
+    max_of,
+    maximum,
+    median,
+    min_of,
+    minimum,
+    norm_sq,
+    order_stat,
+    sort,
+    trimmed_mean,
+)
 from cryptfed.compiler import compare
 from cryptfed.compiler.integer import intervals
 from cryptfed.compiler.order import batcher_network
@@ -25,7 +38,7 @@ def test_batcher_network_sorts_every_zero_one_input(n):
     for bits in itertools.product((0, 1), repeat=n):
         w = list(bits)
         for layer in layers:
-            assert len({x for c in layer for x in c}) == 2 * len(layer)     # disjoint wires
+            assert len({x for c in layer for x in c}) == 2 * len(layer)  # disjoint wires
             for i, j in layer:
                 if w[i] > w[j]:
                     w[i], w[j] = w[j], w[i]
@@ -52,22 +65,24 @@ def test_median_of_ten_uses_the_pruned_network():
 def _clients(n, P, seed):
     rng = np.random.default_rng(seed)
     X = rng.uniform(-1, 1, (n, P))
-    X[1, :P // 4] = X[0, :P // 4]                # exact ties
+    X[1, : P // 4] = X[0, : P // 4]  # exact ties
     if n > 2:
-        X[2, P // 4:P // 2] = X[0, P // 4:P // 2] + 1e-6     # near ties
+        X[2, P // 4 : P // 2] = X[0, P // 4 : P // 2] + 1e-6  # near ties
     return X, {f'client{i}.model': X[i] for i in range(n)}
 
 
 CASES = {
-    'sort': (lambda r: sort([c.model for c in r.clients], domain=(-1, 1)),
-             lambda X: list(np.sort(X, 0))),
+    'sort': (lambda r: sort([c.model for c in r.clients], domain=(-1, 1)), lambda X: list(np.sort(X, 0))),
     'median': (lambda r: median([c.model for c in r.clients], domain=(-1, 1)), lambda X: np.median(X, 0)),
-    'trim1': (lambda r: trimmed_mean([c.model for c in r.clients], 1, domain=(-1, 1)),
-              lambda X: np.sort(X, 0)[1:-1].mean(0)),
-    'trim20%': (lambda r: trimmed_mean([c.model for c in r.clients], 0.2, domain=(-1, 1)),
-                lambda X: np.sort(X, 0)[int(0.2 * len(X)):len(X) - int(0.2 * len(X))].mean(0)),
-    'second': (lambda r: order_stat([c.model for c in r.clients], 1, domain=(-1, 1)),
-               lambda X: np.sort(X, 0)[1]),
+    'trim1': (
+        lambda r: trimmed_mean([c.model for c in r.clients], 1, domain=(-1, 1)),
+        lambda X: np.sort(X, 0)[1:-1].mean(0),
+    ),
+    'trim20%': (
+        lambda r: trimmed_mean([c.model for c in r.clients], 0.2, domain=(-1, 1)),
+        lambda X: np.sort(X, 0)[int(0.2 * len(X)) : len(X) - int(0.2 * len(X))].mean(0),
+    ),
+    'second': (lambda r: order_stat([c.model for c in r.clients], 1, domain=(-1, 1)), lambda X: np.sort(X, 0)[1]),
     'top': (lambda r: order_stat([c.model for c in r.clients], -1, domain=(-1, 1)), lambda X: X.max(0)),
     'max_of': (lambda r: max_of([c.model for c in r.clients], domain=(-1, 1)), lambda X: X.max(0)),
     'min_of': (lambda r: min_of([c.model for c in r.clients], domain=(-1, 1)), lambda X: X.min(0)),
@@ -79,7 +94,7 @@ CASES = {
 def test_order_statistics_match_numpy(name, n):
     if name == 'sort':
         fn = CASES[name][0]
-        build = lambda r: sum(s * (k + 1) for k, s in enumerate(fn(r)))       # every rank, weighted
+        build = lambda r: sum(s * (k + 1) for k, s in enumerate(fn(r)))  # every rank, weighted
         ref = lambda X: sum(s * (k + 1) for k, s in enumerate(np.sort(X, 0)))
     else:
         build, ref = CASES[name]
@@ -89,7 +104,7 @@ def test_order_statistics_match_numpy(name, n):
     X, b = _clients(n, 400, seed=n)
     for method in compare.METHODS:
         tracer, G, roots, lowered = _lowered(rule, n, 400, method)
-        np.testing.assert_allclose(G.eval_plain(roots, b)[0], ref(X), atol=1e-12)    # exact semantics
+        np.testing.assert_allclose(G.eval_plain(roots, b)[0], ref(X), atol=1e-12)  # exact semantics
         layers = len(batcher_network(n))
         weight = n * (n + 1) / 2 if name == 'sort' else 1
         err = np.max(np.abs(G.eval_plain(lowered, b)[0] - ref(X)))
@@ -112,6 +127,7 @@ def test_chains_written_as_loops_are_balanced():
         a, b = _lowered(loop, n, 10), _lowered(tree, n, 10)
         depth = lambda x: max(x[1].depth(r) for r in x[3])
         assert depth(a) == depth(b) == int(np.ceil(np.log2(n))) * depth(_lowered(loop, 2, 10))
+
     # different kinds, domains or precisions are not merged
     @aggregation(value_bound=1.0)
     def mixed(r):
@@ -156,14 +172,17 @@ def test_median_of_scalars_selects_a_client_score():
     np.testing.assert_allclose(out, ref, atol=1e-4)
 
 
-@pytest.mark.parametrize("fn,message", [
-    (lambda r: median([], domain=(-1, 1)), "at least one value"),
-    (lambda r: median([1.0, 2.0]), "needs encrypted values"),
-    (lambda r: median([r.clients[0].model, norm_sq(r.clients[1].model)]), "same shape"),
-    (lambda r: trimmed_mean([c.model for c in r.clients], 2), "cannot remove 2"),
-    (lambda r: trimmed_mean([c.model for c in r.clients], 0.6), "fraction"),
-    (lambda r: order_stat([c.model for c in r.clients], 3), "out of range"),
-])
+@pytest.mark.parametrize(
+    "fn,message",
+    [
+        (lambda r: median([], domain=(-1, 1)), "at least one value"),
+        (lambda r: median([1.0, 2.0]), "needs encrypted values"),
+        (lambda r: median([r.clients[0].model, norm_sq(r.clients[1].model)]), "same shape"),
+        (lambda r: trimmed_mean([c.model for c in r.clients], 2), "cannot remove 2"),
+        (lambda r: trimmed_mean([c.model for c in r.clients], 0.6), "fraction"),
+        (lambda r: order_stat([c.model for c in r.clients], 3), "out of range"),
+    ],
+)
 def test_misuse(fn, message):
     with pytest.raises(CompilationError, match=message):
         compile_aggregation(aggregation(fn, value_bound=1.0), 3, 10, refresh=True, **RING)
@@ -182,8 +201,15 @@ def _flat(model):
 def test_trimmed_mean_session_under_threshold_ckks(test_data):
     def run(**kw):
         random.seed(0)
-        o = CrypTFed(model_fn=make_model, clients=make_clients(4, deterministic_seed=1), test_data=test_data,
-                     num_rounds=1, enable_benchmarking=False, custom_aggregation=trimmed, **kw)
+        o = CrypTFed(
+            model_fn=make_model,
+            clients=make_clients(4, deterministic_seed=1),
+            test_data=test_data,
+            num_rounds=1,
+            enable_benchmarking=False,
+            custom_aggregation=trimmed,
+            **kw,
+        )
         return o, o.run()
 
     _, plain = run(use_fhe=False)

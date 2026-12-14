@@ -1,4 +1,5 @@
 """Chunking of model vectors into ciphertexts and reconstruction."""
+
 import numpy as np
 import pytest
 
@@ -13,17 +14,29 @@ def big_model():
 
 def _session(scheme, crypto_setting):
     clients = make_clients(2, model_fn=big_model)
-    orch = CrypTFed(model_fn=big_model, clients=clients, test_data=(None, None), use_fhe=True,
-                    fhe_scheme=scheme, crypto_setting=crypto_setting, threshold_parties=2)
+    orch = CrypTFed(
+        model_fn=big_model,
+        clients=clients,
+        test_data=(None, None),
+        use_fhe=True,
+        fhe_scheme=scheme,
+        crypto_setting=crypto_setting,
+        threshold_parties=2,
+    )
     orch.setup_session()
     return orch
 
 
 @pytest.mark.fhe
-@pytest.mark.parametrize("scheme,setting", [
-    ("ckks", "single_key"), ("bfv", "single_key"),
-    ("threshold_ckks", "threshold"), ("threshold_bfv", "threshold"),
-])
+@pytest.mark.parametrize(
+    "scheme,setting",
+    [
+        ("ckks", "single_key"),
+        ("bfv", "single_key"),
+        ("threshold_ckks", "threshold"),
+        ("threshold_bfv", "threshold"),
+    ],
+)
 def test_reencrypted_model_roundtrip(scheme, setting):
     orch = _session(scheme, setting)
     n = sum(w.size for w in big_model().get_weights())
@@ -34,10 +47,15 @@ def test_reencrypted_model_roundtrip(scheme, setting):
 
 
 @pytest.mark.fhe
-@pytest.mark.parametrize("scheme,setting", [
-    ("ckks", "single_key"), ("bfv", "single_key"),
-    ("threshold_ckks", "threshold"), ("threshold_bgv", "threshold"),
-])
+@pytest.mark.parametrize(
+    "scheme,setting",
+    [
+        ("ckks", "single_key"),
+        ("bfv", "single_key"),
+        ("threshold_ckks", "threshold"),
+        ("threshold_bgv", "threshold"),
+    ],
+)
 def test_initial_model_roundtrip(scheme, setting):
     orch = _session(scheme, setting)
     expected = np.concatenate([w.ravel() for w in orch.server._model_template.get_weights()])

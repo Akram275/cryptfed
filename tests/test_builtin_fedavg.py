@@ -1,4 +1,5 @@
 """The built-in FedAvg names run the compiled weighted-average rule."""
+
 import numpy as np
 import pytest
 
@@ -26,14 +27,15 @@ def test_auto_runs_the_compiled_fedavg(test_data, scheme):
     from cryptfed import CrypTFed
     from cryptfed.aggregators.fedavg import FedAvg
     from conftest import make_clients, make_model
+
     clients = make_clients(3)
-    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=True,
-                    fhe_scheme=scheme, num_rounds=1)
+    orch = CrypTFed(
+        model_fn=make_model, clients=clients, test_data=test_data, use_fhe=True, fhe_scheme=scheme, num_rounds=1
+    )
     model = orch.run()
     assert type(orch.server.aggregator) is FedAvg and orch.server.aggregator.last_program.depth == 1
     flat = lambda ws: np.concatenate([w.ravel() for w in ws])
-    expected = np.average([flat(c.model.get_weights()) for c in clients], axis=0,
-                          weights=[c.weight for c in clients])
+    expected = np.average([flat(c.model.get_weights()) for c in clients], axis=0, weights=[c.weight for c in clients])
     np.testing.assert_allclose(flat(model.get_weights()), expected, atol=1e-4)
 
 
@@ -58,9 +60,16 @@ def test_user_defined_encrypted_aggregators_still_run_chunk_by_chunk(test_data, 
 
     monkeypatch.setitem(aggregator_registry, "keep_first", KeepFirst)
     clients = make_clients(2)
-    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, use_fhe=True,
-                    fhe_scheme="ckks", aggregator_name="keep_first", num_rounds=1,
-                    client_sampling_proportion=1.0)
+    orch = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=test_data,
+        use_fhe=True,
+        fhe_scheme="ckks",
+        aggregator_name="keep_first",
+        num_rounds=1,
+        client_sampling_proportion=1.0,
+    )
     model = orch.run()
     assert KeepFirst.calls >= 1
     firsts = [np.concatenate([w.ravel() for w in c.model.get_weights()]) for c in clients]

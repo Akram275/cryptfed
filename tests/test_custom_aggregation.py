@@ -1,4 +1,5 @@
 """Custom aggregations compiled and run inside CrypTFed sessions."""
+
 import random
 
 import numpy as np
@@ -44,8 +45,14 @@ def _flat(model):
 def _run(test_data, rounds=1, seed=0, **kwargs):
     random.seed(seed)
     clients = kwargs.pop('clients', None) or make_clients(3, deterministic_seed=1)
-    orchestrator = CrypTFed(model_fn=make_model, clients=clients, test_data=test_data, num_rounds=rounds,
-                            enable_benchmarking=False, **kwargs)
+    orchestrator = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=test_data,
+        num_rounds=rounds,
+        enable_benchmarking=False,
+        **kwargs,
+    )
     return orchestrator, orchestrator.run()
 
 
@@ -66,8 +73,13 @@ def test_compiled_fedavg_under_ckks_equals_plaintext(test_data):
 
 def test_threshold_trust_rule_with_division_after_decryption(test_data):
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=normalised_trust)
-    orchestrator, enc = _run(test_data, crypto_setting='threshold', threshold_parties=3,
-                             fhe_scheme='threshold_ckks', custom_aggregation=normalised_trust)
+    orchestrator, enc = _run(
+        test_data,
+        crypto_setting='threshold',
+        threshold_parties=3,
+        fhe_scheme='threshold_ckks',
+        custom_aggregation=normalised_trust,
+    )
     program = orchestrator.server.aggregator.last_program
     assert program.has_divisor and program.depth < program.traced_depth
     assert orchestrator.server.fhe_manager.cc.GetRingDimension() == program.ring_dim
@@ -77,8 +89,11 @@ def test_threshold_trust_rule_with_division_after_decryption(test_data):
 @pytest.mark.parametrize("setting", ['single_key', 'threshold'])
 def test_clipping_rule_under_ckks_equals_plaintext(test_data, setting):
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=clipped_updates)
-    kw = dict(crypto_setting='threshold', threshold_parties=3, fhe_scheme='threshold_ckks') \
-        if setting == 'threshold' else dict(fhe_scheme='ckks')
+    kw = (
+        dict(crypto_setting='threshold', threshold_parties=3, fhe_scheme='threshold_ckks')
+        if setting == 'threshold'
+        else dict(fhe_scheme='ckks')
+    )
     orchestrator, enc = _run(test_data, custom_aggregation=clipped_updates, **kw)
     program = orchestrator.server.aggregator.last_program
     assert program.pipeline.startswith('cmp[') and program.depth < program.traced_depth
@@ -117,7 +132,7 @@ def test_compiled_fedavg_under_integer_schemes(test_data, scheme):
     program = orchestrator.server.aggregator.last_program
     manager = orchestrator.server.fhe_manager
     assert program.scheme == scheme.replace('threshold_', '') and program.precision_bits == 16
-    assert program.plan.max_const_error == 0.0     # sample-count weights are exact fractions
+    assert program.plan.max_const_error == 0.0  # sample-count weights are exact fractions
     assert manager.plaintext_bits == program.plaintext_bits
     # Exact arithmetic: only the 2^-16 input quantisation differs from plaintext.
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=2e-5)
@@ -136,17 +151,24 @@ def damped_distance(r):
     return g + 0.5 * sum(terms) / r.num_clients
 
 
-@pytest.mark.parametrize("scheme,rule,metric", [
-    ("bfv", quality_normalised, True),
-    ("threshold_bgv", quality_normalised, True),
-    ("bfv", damped_distance, False),
-])
+@pytest.mark.parametrize(
+    "scheme,rule,metric",
+    [
+        ("bfv", quality_normalised, True),
+        ("threshold_bgv", quality_normalised, True),
+        ("bfv", damped_distance, False),
+    ],
+)
 def test_integer_schemes_run_products_divisions_and_slot_sums(test_data, scheme, rule, metric):
     def clients():
         if not metric:
             return make_clients(3, deterministic_seed=1)
-        cs = make_clients(3, deterministic_seed=1, use_payload_mode=True,
-                          custom_metrics_fn=lambda m, v, previous_weights=None: {'quality': 0.5 + random.random()})
+        cs = make_clients(
+            3,
+            deterministic_seed=1,
+            use_payload_mode=True,
+            custom_metrics_fn=lambda m, v, previous_weights=None: {'quality': 0.5 + random.random()},
+        )
         for c in cs:
             c.add_payload_item_config('quality', 'statistic', encrypt=True)
         return cs
@@ -155,7 +177,7 @@ def test_integer_schemes_run_products_divisions_and_slot_sums(test_data, scheme,
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=rule, clients=clients())
     orchestrator, enc = _run(test_data, fhe_scheme=scheme, custom_aggregation=rule, clients=clients(), **kwargs)
     program = orchestrator.server.aggregator.last_program
-    tolerance = 50 * 2.0 ** -program.precision_bits
+    tolerance = 50 * 2.0**-program.precision_bits
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=tolerance)
 
 
@@ -170,26 +192,47 @@ def test_plaintext_metrics_unknown_at_setup_still_fit(test_data, scheme):
     # The context is sized before any metric exists; real values make inexact
     # weights, which need more plaintext bits than the setup's placeholders.
     def clients():
-        cs = make_clients(3, deterministic_seed=1, use_payload_mode=True,
-                          custom_metrics_fn=lambda m, v, previous_weights=None: {'accuracy': 0.3 + 0.7 * random.random()})
+        cs = make_clients(
+            3,
+            deterministic_seed=1,
+            use_payload_mode=True,
+            custom_metrics_fn=lambda m, v, previous_weights=None: {'accuracy': 0.3 + 0.7 * random.random()},
+        )
         return cs
 
     _, plain = _run(test_data, rounds=2, use_fhe=False, custom_aggregation=accuracy_weighted, clients=clients())
-    orchestrator, enc = _run(test_data, rounds=2, fhe_scheme=scheme, custom_aggregation=accuracy_weighted,
-                             clients=clients())
+    orchestrator, enc = _run(
+        test_data, rounds=2, fhe_scheme=scheme, custom_aggregation=accuracy_weighted, clients=clients()
+    )
     program = orchestrator.server.aggregator.last_program
-    np.testing.assert_allclose(_flat(enc), _flat(plain), atol=50 * 2.0 ** -program.precision_bits)
+    np.testing.assert_allclose(_flat(enc), _flat(plain), atol=50 * 2.0**-program.precision_bits)
 
 
 def test_custom_aggregation_configuration_errors(test_data):
     from cryptfed.compiler import CompilationError
+
     trust = normalised_trust
     with pytest.raises(CompilationError, match="does not fit BFV"):
-        CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data, fhe_scheme='bfv',
-                 custom_aggregation=trust, enable_benchmarking=False).run()
+        CrypTFed(
+            model_fn=make_model,
+            clients=make_clients(2),
+            test_data=test_data,
+            fhe_scheme='bfv',
+            custom_aggregation=trust,
+            enable_benchmarking=False,
+        ).run()
     with pytest.raises(ValueError, match="not both"):
-        CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
-                 aggregator_name='ckks_fedavg', custom_aggregation=fedavg)
+        CrypTFed(
+            model_fn=make_model,
+            clients=make_clients(2),
+            test_data=test_data,
+            aggregator_name='ckks_fedavg',
+            custom_aggregation=fedavg,
+        )
     with pytest.raises(TypeError, match="@aggregation"):
-        CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
-                 custom_aggregation=lambda r: r.clients[0].model)
+        CrypTFed(
+            model_fn=make_model,
+            clients=make_clients(2),
+            test_data=test_data,
+            custom_aggregation=lambda r: r.clients[0].model,
+        )

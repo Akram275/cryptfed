@@ -1,11 +1,11 @@
 """BenchmarkManager: event logging, custom metrics and exports."""
+
 from cryptfed.core.benchmark_manager import BenchmarkManager, BenchmarkProfile
 
 
 def test_custom_metric_survives_evaluation():
     bm = BenchmarkManager()
-    bm.register_metric('Update Norm', lambda x: 2 * x, BenchmarkProfile.MODEL_PERFORMANCE,
-                       requires=['x'])
+    bm.register_metric('Update Norm', lambda x: 2 * x, BenchmarkProfile.MODEL_PERFORMANCE, requires=['x'])
     bm.evaluate_custom_metrics('round_end', x=3)
     bm.evaluate_custom_metrics('round_end', x=4)
     # Evaluation used to reset the profile table, which dropped the metric from it.
@@ -20,14 +20,30 @@ def test_orchestrator_evaluates_custom_metrics(test_data):
     from conftest import make_clients, make_model
 
     bm = BenchmarkManager()
-    bm.register_metric('Weight Norm', lambda weights: float(np.sqrt(sum((w ** 2).sum() for w in weights))),
-                       BenchmarkProfile.MODEL_PERFORMANCE, requires=['weights'])
-    bm.register_metric('Clients Seen', lambda clients: len(clients),
-                       BenchmarkProfile.MODEL_PERFORMANCE, requires=['clients'])
-    bm.register_metric('Final Norm', lambda weights: 1.0, BenchmarkProfile.MODEL_PERFORMANCE,
-                       trigger='experiment_end', requires=['weights'])
-    CrypTFed(model_fn=make_model, clients=make_clients(3), test_data=test_data, use_fhe=False,
-             num_rounds=2, benchmark_manager=bm).run()
+    bm.register_metric(
+        'Weight Norm',
+        lambda weights: float(np.sqrt(sum((w**2).sum() for w in weights))),
+        BenchmarkProfile.MODEL_PERFORMANCE,
+        requires=['weights'],
+    )
+    bm.register_metric(
+        'Clients Seen', lambda clients: len(clients), BenchmarkProfile.MODEL_PERFORMANCE, requires=['clients']
+    )
+    bm.register_metric(
+        'Final Norm',
+        lambda weights: 1.0,
+        BenchmarkProfile.MODEL_PERFORMANCE,
+        trigger='experiment_end',
+        requires=['weights'],
+    )
+    CrypTFed(
+        model_fn=make_model,
+        clients=make_clients(3),
+        test_data=test_data,
+        use_fhe=False,
+        num_rounds=2,
+        benchmark_manager=bm,
+    ).run()
     df = bm.get_benchmark_data()
     assert list(df[df.metric == 'Weight Norm']['round']) == [1, 2]
     assert list(df[df.metric == 'Clients Seen'].value) == [3.0, 3.0]
@@ -36,6 +52,7 @@ def test_orchestrator_evaluates_custom_metrics(test_data):
 
 def test_export_to_csv_creates_directories_and_returns_path(tmp_path):
     import pandas as pd
+
     bm = BenchmarkManager()
     bm.set_round(1)
     bm.log_event('c0', 'Encryption Time', 0.5, unit='seconds', tags={'scheme': 'ckks'})
@@ -78,6 +95,7 @@ def test_summarize_and_per_round():
 
 def test_summary_and_round_exports(tmp_path):
     import pandas as pd
+
     bm = _two_round_log()
     s = bm.export_summary_csv(tmp_path / 'out' / 'summary.csv')
     r = bm.export_rounds_csv(tmp_path / 'out' / 'rounds.csv', agg='sum')
@@ -88,6 +106,7 @@ def test_summary_and_round_exports(tmp_path):
 
 def test_log_event_drops_non_numeric_values_and_keeps_core_columns():
     import numpy as np
+
     bm = BenchmarkManager()
     bm.log_event('c0', 'Model Loss', None)
     bm.log_event('c0', 'Model Loss', 'n/a')
@@ -132,6 +151,7 @@ def test_clear_keeps_registered_metrics():
 def test_importing_the_manager_does_not_import_matplotlib():
     import subprocess
     import sys
+
     code = "import sys, cryptfed.core.benchmark_manager; print('matplotlib' in sys.modules)"
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == 'False'
@@ -149,6 +169,7 @@ def _plots(bm):
 
 def test_plots_save_into_new_folders_and_return_the_path(tmp_path):
     import matplotlib
+
     matplotlib.use('Agg')
     bm = _two_round_log()
     for name, plot in _plots(bm).items():
@@ -158,8 +179,10 @@ def test_plots_save_into_new_folders_and_return_the_path(tmp_path):
 
 def test_plots_return_open_figures_and_leave_global_style_alone():
     import matplotlib
+
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+
     grid = plt.rcParams['axes.grid']
     bm = _two_round_log()
     for name, plot in _plots(bm).items():
@@ -172,6 +195,7 @@ def test_plots_return_open_figures_and_leave_global_style_alone():
 
 def test_radar_summary_has_a_single_polar_axes():
     import matplotlib
+
     matplotlib.use('Agg')
     bm = _two_round_log()
     bm.log_event('Server', 'Refresh Time', 1.0)
@@ -182,8 +206,8 @@ def test_radar_summary_has_a_single_polar_axes():
 def test_final_accuracy_uses_the_same_unit_as_model_accuracy(test_data, tmp_path):
     from cryptfed import CrypTFed
     from conftest import make_clients, make_model
-    orch = CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data,
-                    use_fhe=False, num_rounds=1)
+
+    orch = CrypTFed(model_fn=make_model, clients=make_clients(2), test_data=test_data, use_fhe=False, num_rounds=1)
     orch.run()
     orch.evaluate_and_export(str(tmp_path / 'run.csv'))
     assert {p.name for p in tmp_path.iterdir()} == {'run.csv', 'run_summary.csv', 'run_rounds.csv'}

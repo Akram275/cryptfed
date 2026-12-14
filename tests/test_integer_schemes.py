@@ -1,4 +1,5 @@
 """Exact (BFV/BGV) aggregation: quantization, weighting and overflow."""
+
 import numpy as np
 import pytest
 
@@ -37,7 +38,10 @@ def test_weighted_average_is_respected(scheme):
     a, b = np.full(4, 1.0), np.full(4, -1.0)
     payloads = [(m.encrypt(m.split_vector(a), "a"), 300), (m.encrypt(m.split_vector(b), "b"), 100)]
     server.aggregate_and_update(payloads)
-    out = m.join_chunks(server.key_holder_manager.decrypt(server.get_encrypted_global_model()), 4) / server.global_model_divisor
+    out = (
+        m.join_chunks(server.key_holder_manager.decrypt(server.get_encrypted_global_model()), 4)
+        / server.global_model_divisor
+    )
     np.testing.assert_allclose(out, np.full(4, 0.5), atol=1e-2)
 
 

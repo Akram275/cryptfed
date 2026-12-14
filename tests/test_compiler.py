@@ -1,10 +1,21 @@
 """The aggregation compiler: DSL checks, semantics of every optimised graph, and the
 CKKS depth model against OpenFHE."""
+
 import numpy as np
 import pytest
 
-from cryptfed.compiler import (CompilationError, aggregation, approx, compile_aggregation, divide_at_decryption,
-                               dot, mean, norm_sq, poly, sum_slots)
+from cryptfed.compiler import (
+    CompilationError,
+    aggregation,
+    approx,
+    compile_aggregation,
+    divide_at_decryption,
+    dot,
+    mean,
+    norm_sq,
+    poly,
+    sum_slots,
+)
 from cryptfed.compiler.program import _candidates
 from cryptfed.fhe.ckks_manager import CKKSManager
 
@@ -122,7 +133,8 @@ def test_plain_evaluation_matches_numpy():
     g = b['global_model']
     expected = g + 0.5 * sum(
         w / sum(weights) * np.exp(-4 * 0.5 * np.sum((b[f'client{i}.model'] - g) ** 2)) * (b[f'client{i}.model'] - g)
-        for i, w in enumerate(weights))
+        for i, w in enumerate(weights)
+    )
     assert div is None
     np.testing.assert_allclose(out, expected, atol=1e-6)
 
@@ -180,15 +192,15 @@ def _encrypt_bindings(m, b):
     return out
 
 
-@pytest.mark.parametrize("rule,metrics", [(trust_fedavg, False), (normalised_trust, False),
-                                          (quality_weighted, True), (high_degree, False)])
+@pytest.mark.parametrize(
+    "rule,metrics", [(trust_fedavg, False), (normalised_trust, False), (quality_weighted, True), (high_degree, False)]
+)
 def test_encrypted_run_matches_plain_at_the_predicted_depth(rule, metrics):
     n, P = 3, 20000  # spans several ciphertexts
     b = _bindings(n, P, metrics=metrics)
     m_probe = CKKSManager()
     m_probe.configure_ckks(1, ring_dim=None)
-    prog = compile_aggregation(rule, n, P, metric_values=[{'loss': 0.3}] * n,
-                               ring_for_depth=m_probe.ring_dim_for_depth)
+    prog = compile_aggregation(rule, n, P, metric_values=[{'loss': 0.3}] * n, ring_for_depth=m_probe.ring_dim_for_depth)
     plain_model, plain_div = prog.run_plain(b)
     m = _ckks(prog.depth)
     model, div, stats = prog.run_encrypted(m.cc, m.slot_count, _encrypt_bindings(m, b))
@@ -218,15 +230,16 @@ def damped_distance(r):
 
 @aggregation(metrics={'quality': 'encrypted'}, value_bound=2.0)
 def quality_normalised(r):
-    return divide_at_decryption(sum(c.metric('quality') * c.model for c in r.clients),
-                                sum(c.metric('quality') for c in r.clients))
+    return divide_at_decryption(
+        sum(c.metric('quality') * c.model for c in r.clients), sum(c.metric('quality') for c in r.clients)
+    )
 
 
 def test_sample_count_weights_are_exact_fractions():
     prog = compile_aggregation(fedavg, 4, 1000, scheme='bfv', weights=[100, 250, 37, 900])
     assert prog.plan.max_const_error == 0.0 and prog.precision_bits == 16
     # sum_i w_i x_i at scale 2^16 * W: 16 + log2(1287) + log2(8) + sign bits
-    assert prog.plan.scales[0] == 2 ** 16 * 1287
+    assert prog.plan.scales[0] == 2**16 * 1287
     assert prog.plaintext_bits <= 34
 
 
@@ -234,11 +247,11 @@ def test_integer_plan_is_exact_and_close_to_the_real_rule():
     P = 500
     prog = compile_aggregation(damped_distance, 3, P, scheme='bfv')
     b = _bindings(3, P)
-    s = 2 ** prog.precision_bits
+    s = 2**prog.precision_bits
     ints = {k: np.round(v * s).astype(np.int64) for k, v in b.items()}
     out = np.array(prog.plan.eval_int(ints)[0], dtype=np.float64) / prog.plan.scales[0]
     ref, _ = prog.run_plain(b)
-    np.testing.assert_allclose(out, ref, atol=8 * 2.0 ** -prog.precision_bits)
+    np.testing.assert_allclose(out, ref, atol=8 * 2.0**-prog.precision_bits)
     assert max(abs(int(x)) for x in prog.plan.eval_int(ints)[0]) < 2 ** (prog.plaintext_bits - 2)
 
 
@@ -250,23 +263,33 @@ def test_rules_that_need_rescaling_are_rejected_for_integer_schemes():
     assert prog.precision_bits < 16 and prog.plaintext_bits <= 38
 
 
-@pytest.mark.parametrize("scheme,rule,metrics", [("bfv", damped_distance, False), ("bgv", quality_normalised, True),
-                                                 ("bgv", fedavg, False)])
+@pytest.mark.parametrize(
+    "scheme,rule,metrics", [("bfv", damped_distance, False), ("bgv", quality_normalised, True), ("bgv", fedavg, False)]
+)
 def test_integer_encrypted_run_is_bit_exact(scheme, rule, metrics):
     from cryptfed.fhe import BFVManager, BGVManager
+
     n, P = 3, 12000  # spans two BFV ciphertexts
     prog = compile_aggregation(rule, n, P, scheme=scheme, weights=[3, 5, 8])
     m = BFVManager() if scheme == 'bfv' else BGVManager()
-    m.configure_integer(prog.depth, plaintext_bits=prog.plaintext_bits, scale_bits=prog.precision_bits,
-                        value_bound=rule.value_bound, sum_keys=prog.uses_slot_sums)
+    m.configure_integer(
+        prog.depth,
+        plaintext_bits=prog.plaintext_bits,
+        scale_bits=prog.precision_bits,
+        value_bound=rule.value_bound,
+        sum_keys=prog.uses_slot_sums,
+    )
     m.generate_crypto_context_and_keys()
     b = _bindings(n, P, metrics=metrics)
-    enc = {k: (m.encrypt_scalar(v, 'x')[0] if isinstance(v, float) else m.encrypt(m.split_vector(v), 'x'))
-           for k, v in b.items()}
+    enc = {
+        k: (m.encrypt_scalar(v, 'x')[0] if isinstance(v, float) else m.encrypt(m.split_vector(v), 'x'))
+        for k, v in b.items()
+    }
     model, div, _ = prog.run_encrypted(m.cc, m.slot_count, enc)
-    s = 2 ** prog.precision_bits
-    expected = prog.plan.eval_int({k: (int(round(v * s)) if isinstance(v, float) else np.round(v * s).astype(np.int64))
-                                   for k, v in b.items()})
+    s = 2**prog.precision_bits
+    expected = prog.plan.eval_int(
+        {k: (int(round(v * s)) if isinstance(v, float) else np.round(v * s).astype(np.int64)) for k, v in b.items()}
+    )
     got = np.round(m.join_chunks(m.decrypt(model), P) * s).astype(np.int64)
     assert np.array_equal(got, np.array(expected[0], dtype=np.int64))
     if div is not None:

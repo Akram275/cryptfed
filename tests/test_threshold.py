@@ -1,4 +1,5 @@
 """Dealer-free threshold (multiparty) key generation and decryption."""
+
 import numpy as np
 import openfhe
 import pytest
@@ -12,8 +13,15 @@ pytestmark = pytest.mark.fhe
 
 def _session(scheme, n_parties=3, n_clients=4):
     clients = make_clients(n_clients)
-    orch = CrypTFed(model_fn=make_model, clients=clients, test_data=(None, None), use_fhe=True,
-                    crypto_setting="threshold", fhe_scheme=scheme, threshold_parties=n_parties)
+    orch = CrypTFed(
+        model_fn=make_model,
+        clients=clients,
+        test_data=(None, None),
+        use_fhe=True,
+        crypto_setting="threshold",
+        fhe_scheme=scheme,
+        threshold_parties=n_parties,
+    )
     orch.setup_session()
     return orch
 
@@ -82,7 +90,8 @@ def test_decryption_requires_every_key_holder(scheme):
 def test_joint_keys_support_ckks_products_and_sums():
     orch = _session("threshold_ckks")
     m, cc = orch.server.fhe_manager, orch.server.fhe_manager.cc
-    x = np.zeros(m.slot_count); x[:3] = [1.0, 2.0, 3.0]
+    x = np.zeros(m.slot_count)
+    x[:3] = [1.0, 2.0, 3.0]
     ct = m.encrypt(m.split_vector(x), "c")[0].data
     total = cc.EvalSum(cc.EvalMult(ct, ct), m.slot_count)
     out = orch._decrypt_and_reconstruct([total], orch.server.key_holders)
