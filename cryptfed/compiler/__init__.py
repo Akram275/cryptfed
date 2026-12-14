@@ -32,11 +32,13 @@ from .dsl import (Aggregation, AggregationRound, ClientView, CompilationError, E
                   poly, sign, sum_slots)
 from .order import argmin, max_of, median, min_of, order_stat, select, smallest, sort, trimmed_mean
 from .program import CompiledAggregation, compile_aggregation
+from .rules import fedavg, fedavg_rule
 
 __all__ = [
     'aggregation', 'Aggregation', 'AggregationRound', 'ClientView', 'Encrypted', 'CompilationError',
     'sum_slots', 'dot', 'norm_sq', 'mean', 'poly', 'approx', 'divide_at_decryption',
     'absolute', 'sign', 'minimum', 'maximum', 'clip',
     'sort', 'order_stat', 'median', 'trimmed_mean', 'max_of', 'min_of', 'argmin', 'smallest', 'select',
+    'fedavg', 'fedavg_rule',
     'compile_aggregation', 'CompiledAggregation',
 ]
