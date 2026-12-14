@@ -19,16 +19,16 @@ rule declares, and a client chooses its own inputs. The attacks used here
 An attacker that sends values beyond them breaks the comparisons, and CrypTFed
 does not enforce the bounds yet (see the README).
 """
-from _shared import (fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything,
-                     small_cnn, SEED)
+
+from _shared import fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything, small_cnn, SEED
 
 from cryptfed.compiler import aggregation, argmin, median, norm_sq, select, sort, trimmed_mean
 from cryptfed.data import iid_split, make_clients
 
 CLIENTS, PER_CLIENT, F = 10, 3000, 3
-B = 1.0        # every weight of the model lies in [-B, B] (0.75 after 15 rounds in our runs)
-D = 1500.0     # squared distance between two models (honest pairs: ~0.6, sign-flipped: ~600)
-TOL = 100.0    # Krum's tolerance: scores this close to the best one share the selection
+B = 1.0  # every weight of the model lies in [-B, B] (0.75 after 15 rounds in our runs)
+D = 1500.0  # squared distance between two models (honest pairs: ~0.6, sign-flipped: ~600)
+TOL = 100.0  # Krum's tolerance: scores this close to the best one share the selection
 
 
 @aggregation(value_bound=B)
@@ -86,8 +86,16 @@ def main():
             return dict(deterministic_seed=SEED + i, byzantine=i in bad, attack_type=attack if i in bad else None)
 
         clients = make_clients(x, y, parts, small_cnn, local_epochs=1, per_client=per_client_args)
-        run_session(out, config.replace(':', '__'), small_cnn, clients, test, args.rounds,
-                    extra={'attack': attack, 'rule': rule, 'attackers': sorted(bad)}, **RULES[rule])
+        run_session(
+            out,
+            config.replace(':', '__'),
+            small_cnn,
+            clients,
+            test,
+            args.rounds,
+            extra={'attack': attack, 'rule': rule, 'attackers': sorted(bad)},
+            **RULES[rule],
+        )
 
 
 if __name__ == '__main__':

@@ -21,9 +21,19 @@ serves heterogeneous clients.
     python examples/noniid_cifar10.py --list
     python examples/noniid_cifar10.py 0.1:loss_weighted
 """
+
 import numpy as np
-from _shared import (cifar_cnn, evaluate_per_client, fhe_settings, load_image_dataset, parse_args, RESULTS,
-                     run_session, seed_everything, SEED)
+from _shared import (
+    cifar_cnn,
+    evaluate_per_client,
+    fhe_settings,
+    load_image_dataset,
+    parse_args,
+    RESULTS,
+    run_session,
+    seed_everything,
+    SEED,
+)
 
 from cryptfed.compiler import aggregation, divide_at_decryption
 from cryptfed.data import dirichlet_split, label_distribution, make_clients
@@ -85,8 +95,7 @@ def main():
             if rule == 'fedprox':
                 kw['proximal_mu'] = 0.01
             if rule == 'loss_weighted':
-                kw.update(use_payload_mode=True, validation_data=heldout[name],
-                          custom_metrics_fn=global_model_loss)
+                kw.update(use_payload_mode=True, validation_data=heldout[name], custom_metrics_fn=global_model_loss)
             return kw
 
         clients = make_clients(x, y, train, cifar_cnn, local_epochs=LOCAL_EPOCHS, per_client=per_client_args)
@@ -95,18 +104,38 @@ def main():
                 c.add_payload_item_config('loss', 'statistic', encrypt=True)
         skew = label_distribution(y, parts)
         kwargs = {k: v for k, v in RULES[rule].items()}
-        summary, model = run_session(out, config.replace(':', '__'), cifar_cnn, clients, test, args.rounds,
-                                     client_sampling_proportion=SAMPLING, **kwargs)
+        summary, model = run_session(
+            out,
+            config.replace(':', '__'),
+            cifar_cnn,
+            clients,
+            test,
+            args.rounds,
+            client_sampling_proportion=SAMPLING,
+            **kwargs,
+        )
         accs = np.array(list(evaluate_per_client(model, heldout).values()))
-        summary.update(alpha=float(alpha), rule=rule, client_sizes=[int(len(p)) for p in train],
-                       classes_per_client=float(np.mean((skew > 0.05).sum(1))),
-                       client_accuracy=accs.tolist(), client_accuracy_mean=float(accs.mean()),
-                       client_accuracy_worst10=float(np.sort(accs)[:max(1, len(accs) // 10)].mean()),
-                       client_accuracy_std=float(accs.std()))
+        summary.update(
+            alpha=float(alpha),
+            rule=rule,
+            client_sizes=[int(len(p)) for p in train],
+            classes_per_client=float(np.mean((skew > 0.05).sum(1))),
+            client_accuracy=accs.tolist(),
+            client_accuracy_mean=float(accs.mean()),
+            client_accuracy_worst10=float(np.sort(accs)[: max(1, len(accs) // 10)].mean()),
+            client_accuracy_std=float(accs.std()),
+        )
         import json
+
         (out / f"{config.replace(':', '__')}.json").write_text(json.dumps(summary, indent=1))
-        print(config, 'client accuracy mean/worst10/std', summary['client_accuracy_mean'],
-              summary['client_accuracy_worst10'], summary['client_accuracy_std'], flush=True)
+        print(
+            config,
+            'client accuracy mean/worst10/std',
+            summary['client_accuracy_mean'],
+            summary['client_accuracy_worst10'],
+            summary['client_accuracy_std'],
+            flush=True,
+        )
 
 
 if __name__ == '__main__':

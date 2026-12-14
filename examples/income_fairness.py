@@ -17,16 +17,27 @@ polynomial times a model (the compiler explains why when asked to).
     python examples/income_fairness.py --list
     python examples/income_fairness.py fair5:threshold_ckks
 """
+
 import json
 
 import numpy as np
-from _shared import (ACS_STATES, evaluate_per_client, fhe_settings, load_acs_income, parse_args, RESULTS,
-                     run_session, seed_everything, SEED, tabular_mlp)
+from _shared import (
+    ACS_STATES,
+    evaluate_per_client,
+    fhe_settings,
+    load_acs_income,
+    parse_args,
+    RESULTS,
+    run_session,
+    seed_everything,
+    SEED,
+    tabular_mlp,
+)
 
 from cryptfed.compiler import aggregation, approx, divide_at_decryption
 from cryptfed.data import make_clients
 
-TRAIN, VAL, TEST = 3000, 500, 1000      # records per state
+TRAIN, VAL, TEST = 3000, 500, 1000  # records per state
 
 
 def spd(model, x, sex):
@@ -43,6 +54,7 @@ def fair_rule(lam):
             w = c.weight * approx(lambda s: np.exp(-lam * s), c['spd'], domain=(0, 1))
             num, den = num + w * c.model, den + w
         return divide_at_decryption(num, den)
+
     fair.name = f'fair{lam}'
     return fair
 
@@ -65,7 +77,7 @@ def main():
     for k, s in enumerate(states):
         x, y, sex = data[s]
         p = np.random.default_rng(SEED + k).permutation(len(x))
-        tr, va, te = p[:TRAIN], p[TRAIN:TRAIN + VAL], p[TRAIN + VAL:TRAIN + VAL + TEST]
+        tr, va, te = p[:TRAIN], p[TRAIN : TRAIN + VAL], p[TRAIN + VAL : TRAIN + VAL + TEST]
         split[s] = dict(train=(x[tr], y[tr]), val=(x[va], y[va], sex[va]), test=(x[te], y[te], sex[te]))
     x_test = np.concatenate([split[s]['test'][0] for s in states])
     y_test = np.concatenate([split[s]['test'][1] for s in states])
@@ -85,24 +97,41 @@ def main():
             kw = dict(deterministic_seed=SEED + states.index(name))
             if fair:
                 xv, _, sv = split[name]['val']
-                kw.update(use_payload_mode=True, validation_data=split[name]['val'],
-                          custom_metrics_fn=lambda model, *a, xv=xv, sv=sv, **k: {'spd': spd(model, xv, sv)})
+                kw.update(
+                    use_payload_mode=True,
+                    validation_data=split[name]['val'],
+                    custom_metrics_fn=lambda model, *a, xv=xv, sv=sv, **k: {'spd': spd(model, xv, sv)},
+                )
             return kw
 
         clients = make_clients(x_all, y_all, parts, tabular_mlp, local_epochs=1, per_client=per_client_args)
         if fair:
             for c in clients:
                 c.add_payload_item_config('spd', 'statistic', encrypt=True)
-        summary, model = run_session(out, config.replace(':', '__'), tabular_mlp, clients, (x_test, y_test),
-                                     args.rounds, **RULES[config])
+        summary, model = run_session(
+            out, config.replace(':', '__'), tabular_mlp, clients, (x_test, y_test), args.rounds, **RULES[config]
+        )
         state_acc = evaluate_per_client(model, {s: split[s]['test'][:2] for s in states})
         state_spd = {s: spd(model, split[s]['test'][0], split[s]['test'][2]) for s in states}
-        summary.update(config=config, global_spd=spd(model, x_test, sex_test), state_accuracy=state_acc,
-                       state_spd=state_spd, worst_state_accuracy=min(state_acc.values()),
-                       mean_state_spd=float(np.mean(list(state_spd.values()))))
+        summary.update(
+            config=config,
+            global_spd=spd(model, x_test, sex_test),
+            state_accuracy=state_acc,
+            state_spd=state_spd,
+            worst_state_accuracy=min(state_acc.values()),
+            mean_state_spd=float(np.mean(list(state_spd.values()))),
+        )
         (out / f"{config.replace(':', '__')}.json").write_text(json.dumps(summary, indent=1))
-        print(config, 'accuracy', summary['final_accuracy'], 'SPD', summary['global_spd'],
-              'worst state', summary['worst_state_accuracy'], flush=True)
+        print(
+            config,
+            'accuracy',
+            summary['final_accuracy'],
+            'SPD',
+            summary['global_spd'],
+            'worst state',
+            summary['worst_state_accuracy'],
+            flush=True,
+        )
 
 
 if __name__ == '__main__':

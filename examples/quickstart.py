@@ -6,6 +6,7 @@ the aggregate is decrypted.
 
     python examples/quickstart.py
 """
+
 from _shared import load_image_dataset, small_cnn
 
 from cryptfed import CrypTFed
@@ -20,10 +21,10 @@ orchestrator = CrypTFed(
     clients=clients,
     test_data=(x_test, y_test),
     use_fhe=True,
-    fhe_scheme='ckks',           # or 'bfv', 'bgv', 'threshold_ckks', ...
+    fhe_scheme='ckks',  # or 'bfv', 'bgv', 'threshold_ckks', ...
     crypto_setting='single_key',  # or 'threshold' (no party holds the whole secret key)
     num_rounds=3,
 )
 model = orchestrator.run()
 print('test accuracy:', model.evaluate(x_test, y_test, verbose=0)[1])
-orchestrator.server.benchmark_manager.export_to_csv('quickstart_costs.csv')   # cost of every phase
+orchestrator.server.benchmark_manager.export_to_csv('quickstart_costs.csv')  # cost of every phase

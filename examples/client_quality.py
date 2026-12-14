@@ -17,9 +17,9 @@ robust_aggregation.py for those).
     python examples/client_quality.py --list
     python examples/client_quality.py loss_exp:threshold_ckks
 """
+
 import numpy as np
-from _shared import (fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything,
-                     lenet5, SEED)
+from _shared import fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything, lenet5, SEED
 
 from cryptfed.compiler import aggregation, approx, divide_at_decryption
 from cryptfed.data import iid_split, make_clients
@@ -64,18 +64,23 @@ def main():
     for config in args.configs:
         seed_everything()
 
-        heldout = {f'client_{k}': p[-len(p) // 10:] for k, p in enumerate(parts)}
-        train = [p[:-len(p) // 10] for p in parts]
+        heldout = {f'client_{k}': p[-len(p) // 10 :] for k, p in enumerate(parts)}
+        train = [p[: -len(p) // 10] for p in parts]
 
         def per_client_args(name, idx):
             i = int(name.rsplit('_', 1)[1])
             x_val, y_val = x[heldout[name]], y[heldout[name]]
 
-            def metric(model, *_, **__):        # clipped below 2.95: inside the rules' declared range
+            def metric(model, *_, **__):  # clipped below 2.95: inside the rules' declared range
                 return {'val_loss': min(float(model.evaluate(x_val, y_val, verbose=0)[0]), 2.95)}
-            return dict(deterministic_seed=SEED + i, byzantine=i in NOISY,
-                        attack_type='label_shuffling' if i in NOISY else None,
-                        use_payload_mode=True, custom_metrics_fn=metric)
+
+            return dict(
+                deterministic_seed=SEED + i,
+                byzantine=i in NOISY,
+                attack_type='label_shuffling' if i in NOISY else None,
+                use_payload_mode=True,
+                custom_metrics_fn=metric,
+            )
 
         clients = make_clients(x, y, train, lenet5, local_epochs=1, per_client=per_client_args)
         for c in clients:

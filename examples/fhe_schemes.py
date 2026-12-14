@@ -9,8 +9,8 @@ key holders generate the key jointly and all three take part in decryption.
     python examples/fhe_schemes.py                 # all seven configurations
     python examples/fhe_schemes.py bfv threshold_bfv
 """
-from _shared import (fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything,
-                     lenet5, SEED)
+
+from _shared import fhe_settings, load_image_dataset, parse_args, RESULTS, run_session, seed_everything, lenet5, SEED
 
 from cryptfed.data import iid_split, make_clients
 
@@ -33,13 +33,17 @@ def main():
     def f(v, fmt):
         return '-' if v is None else format(v, fmt)
 
-    print(f"\n{'configuration':16}{'accuracy':>9}{'N':>7}{'keygen s':>10}{'enc s':>8}{'upload MB':>11}"
-          f"{'aggr s':>8}{'dec s':>8}")
+    print(
+        f"\n{'configuration':16}{'accuracy':>9}{'N':>7}{'keygen s':>10}{'enc s':>8}{'upload MB':>11}"
+        f"{'aggr s':>8}{'dec s':>8}"
+    )
     for r in rows:
         mb = None if r['upload_bytes_per_client'] is None else r['upload_bytes_per_client'] / 1e6
-        print(f"{r['name']:16}{f(r['final_accuracy'], '.2f'):>9}{f(r.get('ring_dim'), 'd'):>7}"
-              f"{f(r['key_generation_s'], '.2f'):>10}{f(r['encryption_s_per_client'], '.3f'):>8}"
-              f"{f(mb, '.2f'):>11}{f(r['aggregation_s_per_round'], '.3f'):>8}{f(r['decryption_s'], '.3f'):>8}")
+        print(
+            f"{r['name']:16}{f(r['final_accuracy'], '.2f'):>9}{f(r.get('ring_dim'), 'd'):>7}"
+            f"{f(r['key_generation_s'], '.2f'):>10}{f(r['encryption_s_per_client'], '.3f'):>8}"
+            f"{f(mb, '.2f'):>11}{f(r['aggregation_s_per_round'], '.3f'):>8}{f(r['decryption_s'], '.3f'):>8}"
+        )
 
 
 if __name__ == '__main__':

@@ -11,6 +11,7 @@ measurements isolate the cost of the cryptography.
     python examples/scaling.py --list
     python examples/scaling.py ckks:2000000:10
 """
+
 import numpy as np
 from _shared import fhe_settings, parse_args, RESULTS, run_session, seed_everything, SEED, sized_model
 
@@ -20,8 +21,9 @@ from cryptfed.data import make_clients
 SCHEMES = ['ckks', 'threshold_ckks', 'bfv', 'compiled_ckks']
 SIZES = [16_000, 122_000, 500_000, 2_000_000]
 CLIENT_COUNTS = [10, 25, 50, 100]
-CONFIGS = ([f'{s}:{p}:10' for s in SCHEMES for p in SIZES]
-           + [f'{s}:122000:{n}' for s in SCHEMES for n in CLIENT_COUNTS if n != 10])
+CONFIGS = [f'{s}:{p}:10' for s in SCHEMES for p in SIZES] + [
+    f'{s}:122000:{n}' for s in SCHEMES for n in CLIENT_COUNTS if n != 10
+]
 FEATURES, SAMPLES = 16, 64
 
 
@@ -50,8 +52,16 @@ def main():
             kwargs = dict(custom_aggregation=fedavg, **fhe_settings('ckks'))
         else:
             kwargs = dict(aggregator_name='auto', **fhe_settings(scheme))
-        run_session(out, config.replace(':', '__'), model_fn, clients, (x[:256], y[:256]), args.rounds,
-                    extra={'scheme': scheme, 'target_size': size, 'clients': n}, **kwargs)
+        run_session(
+            out,
+            config.replace(':', '__'),
+            model_fn,
+            clients,
+            (x[:256], y[:256]),
+            args.rounds,
+            extra={'scheme': scheme, 'target_size': size, 'clients': n},
+            **kwargs,
+        )
 
 
 if __name__ == '__main__':

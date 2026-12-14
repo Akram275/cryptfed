@@ -4,6 +4,7 @@ writes a JSON summary of each run (accuracy per round, cost per protocol phase).
 The examples import this file, so run them from anywhere:
     python examples/robust_aggregation.py --quick
 """
+
 import argparse
 import json
 import os
@@ -37,15 +38,22 @@ def fhe_settings(scheme, parties=3):
     if scheme == 'plaintext':
         return dict(use_fhe=False)
     threshold = scheme.startswith('threshold_')
-    return dict(use_fhe=True, fhe_scheme=scheme, crypto_setting='threshold' if threshold else 'single_key',
-                threshold_parties=parties)
+    return dict(
+        use_fhe=True,
+        fhe_scheme=scheme,
+        crypto_setting='threshold' if threshold else 'single_key',
+        threshold_parties=parties,
+    )
 
 
 # ------------------------------------------------------------------ datasets
 def load_image_dataset(name):
     """MNIST, Fashion-MNIST or CIFAR-10 as float32 in [0, 1], with a channel axis."""
-    loader = {'mnist': tf.keras.datasets.mnist, 'fashion': tf.keras.datasets.fashion_mnist,
-              'cifar10': tf.keras.datasets.cifar10}[name]
+    loader = {
+        'mnist': tf.keras.datasets.mnist,
+        'fashion': tf.keras.datasets.fashion_mnist,
+        'cifar10': tf.keras.datasets.cifar10,
+    }[name]
     (x, y), (xt, yt) = loader.load_data()
     x, xt = (x / 255.0).astype('float32'), (xt / 255.0).astype('float32')
     if x.ndim == 3:
@@ -53,8 +61,28 @@ def load_image_dataset(name):
     return (x, y.ravel()), (xt, yt.ravel())
 
 
-ACS_STATES = ['CA', 'TX', 'NY', 'FL', 'PA', 'IL', 'OH', 'GA', 'NC', 'MI',
-              'NJ', 'VA', 'WA', 'AZ', 'MA', 'TN', 'IN', 'MO', 'MD', 'WI']
+ACS_STATES = [
+    'CA',
+    'TX',
+    'NY',
+    'FL',
+    'PA',
+    'IL',
+    'OH',
+    'GA',
+    'NC',
+    'MI',
+    'NJ',
+    'VA',
+    'WA',
+    'AZ',
+    'MA',
+    'TN',
+    'IN',
+    'MO',
+    'MD',
+    'WI',
+]
 #: ACSIncome feature order (folktables): AGEP COW SCHL MAR OCCP POBP RELP WKHP SEX RAC1P
 ACS_SEX = 8
 
@@ -90,39 +118,80 @@ def lenet5():
     """LeNet-5 (LeCun et al., 1998) for 28x28 inputs: 61,706 parameters."""
     tf.random.set_seed(SEED)
     L = tf.keras.layers
-    return _compile(tf.keras.Sequential([
-        L.Input(shape=(28, 28, 1)), L.Conv2D(6, 5, padding='same', activation='relu'), L.AveragePooling2D(2),
-        L.Conv2D(16, 5, activation='relu'), L.AveragePooling2D(2), L.Flatten(),
-        L.Dense(120, activation='relu'), L.Dense(84, activation='relu'), L.Dense(10, activation='softmax')]))
+    return _compile(
+        tf.keras.Sequential(
+            [
+                L.Input(shape=(28, 28, 1)),
+                L.Conv2D(6, 5, padding='same', activation='relu'),
+                L.AveragePooling2D(2),
+                L.Conv2D(16, 5, activation='relu'),
+                L.AveragePooling2D(2),
+                L.Flatten(),
+                L.Dense(120, activation='relu'),
+                L.Dense(84, activation='relu'),
+                L.Dense(10, activation='softmax'),
+            ]
+        )
+    )
 
 
 def small_cnn(input_shape=(28, 28, 1), classes=10):
     """14,410 parameters: one CKKS ciphertext at ring dimension 2^15."""
     tf.random.set_seed(SEED)
     L = tf.keras.layers
-    return _compile(tf.keras.Sequential([
-        L.Input(shape=input_shape), L.Conv2D(8, 3, activation='relu'), L.MaxPooling2D(),
-        L.Conv2D(16, 3, activation='relu'), L.MaxPooling2D(), L.Flatten(),
-        L.Dense(32, activation='relu'), L.Dense(classes, activation='softmax')]))
+    return _compile(
+        tf.keras.Sequential(
+            [
+                L.Input(shape=input_shape),
+                L.Conv2D(8, 3, activation='relu'),
+                L.MaxPooling2D(),
+                L.Conv2D(16, 3, activation='relu'),
+                L.MaxPooling2D(),
+                L.Flatten(),
+                L.Dense(32, activation='relu'),
+                L.Dense(classes, activation='softmax'),
+            ]
+        )
+    )
 
 
 def cifar_cnn():
     """122,570 parameters (three convolutions, two dense layers)."""
     tf.random.set_seed(SEED)
     L = tf.keras.layers
-    return _compile(tf.keras.Sequential([
-        L.Input(shape=(32, 32, 3)), L.Conv2D(32, 3, activation='relu'), L.MaxPooling2D(),
-        L.Conv2D(64, 3, activation='relu'), L.MaxPooling2D(), L.Conv2D(64, 3, activation='relu'),
-        L.Flatten(), L.Dense(64, activation='relu'), L.Dense(10, activation='softmax')]))
+    return _compile(
+        tf.keras.Sequential(
+            [
+                L.Input(shape=(32, 32, 3)),
+                L.Conv2D(32, 3, activation='relu'),
+                L.MaxPooling2D(),
+                L.Conv2D(64, 3, activation='relu'),
+                L.MaxPooling2D(),
+                L.Conv2D(64, 3, activation='relu'),
+                L.Flatten(),
+                L.Dense(64, activation='relu'),
+                L.Dense(10, activation='softmax'),
+            ]
+        )
+    )
 
 
 def tabular_mlp(features=10):
     """Binary classifier for tabular data (913 parameters for 10 features)."""
     tf.random.set_seed(SEED)
     L = tf.keras.layers
-    return _compile(tf.keras.Sequential([
-        L.Input(shape=(features,)), L.Dense(32, activation='relu'), L.Dense(16, activation='relu'),
-        L.Dense(1, activation='sigmoid')]), lr=3e-3, loss='binary_crossentropy')
+    return _compile(
+        tf.keras.Sequential(
+            [
+                L.Input(shape=(features,)),
+                L.Dense(32, activation='relu'),
+                L.Dense(16, activation='relu'),
+                L.Dense(1, activation='sigmoid'),
+            ]
+        ),
+        lr=3e-3,
+        loss='binary_crossentropy',
+    )
 
 
 def sized_model(num_params, features=16):
@@ -131,9 +200,12 @@ def sized_model(num_params, features=16):
     hidden = max(1, round((num_params - 1) / (features + 2)))
     tf.random.set_seed(SEED)
     L = tf.keras.layers
-    return _compile(tf.keras.Sequential([
-        L.Input(shape=(features,)), L.Dense(hidden, activation='relu'),
-        L.Dense(1, activation='sigmoid')]), loss='binary_crossentropy')
+    return _compile(
+        tf.keras.Sequential(
+            [L.Input(shape=(features,)), L.Dense(hidden, activation='relu'), L.Dense(1, activation='sigmoid')]
+        ),
+        loss='binary_crossentropy',
+    )
 
 
 # ------------------------------------------------------------------ running
@@ -165,24 +237,31 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
     out_dir.mkdir(parents=True, exist_ok=True)
     seed_everything()
     start = time.time()
-    orchestrator = CrypTFed(model_fn=model_fn, clients=clients, test_data=test_data, num_rounds=rounds,
-                            **cryptfed_kwargs)
+    orchestrator = CrypTFed(
+        model_fn=model_fn, clients=clients, test_data=test_data, num_rounds=rounds, **cryptfed_kwargs
+    )
     model = orchestrator.run()
     wall = time.time() - start
     bm = orchestrator.server.benchmark_manager
-    bm.export_all(out_dir / f'{name}.csv')   # events, _summary and _rounds CSVs
+    bm.export_all(out_dir / f'{name}.csv')  # events, _summary and _rounds CSVs
     means = bm.summarize().set_index('metric')['mean']
     per_round = bm.per_round()
 
     def mean_of(metric):
         return float(means[metric]) if metric in means else None
 
-    accuracy = (per_round.loc[per_round['round'] > 0, 'Model Accuracy'].dropna().tolist()
-                if 'Model Accuracy' in per_round else None)
+    accuracy = (
+        per_round.loc[per_round['round'] > 0, 'Model Accuracy'].dropna().tolist()
+        if 'Model Accuracy' in per_round
+        else None
+    )
     summary = {
-        'name': name, 'rounds': rounds, 'num_clients': len(clients),
+        'name': name,
+        'rounds': rounds,
+        'num_clients': len(clients),
         'model_size': int(sum(w.size for w in model.get_weights())),
-        'accuracy_per_round': accuracy, 'final_accuracy': accuracy[-1] if accuracy else None,
+        'accuracy_per_round': accuracy,
+        'final_accuracy': accuracy[-1] if accuracy else None,
         'key_generation_s': mean_of('Key Generation Time'),
         'encryption_s_per_client': mean_of('Encryption Time'),
         'decryption_s': mean_of('Decryption Time'),
@@ -192,22 +271,44 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
         'upload_bytes_per_client': mean_of('Network Transfer Size'),
         'compile_s': mean_of('Aggregation Compile Time'),
         'wall_s': wall,
-        'settings': {k: v if isinstance(v, (str, int, float, bool, type(None))) else getattr(v, '__name__', str(v))
-                     for k, v in cryptfed_kwargs.items()},
+        'settings': {
+            k: v if isinstance(v, (str, int, float, bool, type(None))) else getattr(v, '__name__', str(v))
+            for k, v in cryptfed_kwargs.items()
+        },
     }
     manager = getattr(orchestrator.server, 'fhe_manager', None)
     if manager is not None and getattr(manager, 'cc', None) is not None:
         summary['ring_dim'] = int(manager.cc.GetRingDimension())
     program = getattr(orchestrator.server.aggregator, 'last_program', None)
     if program is not None:
-        summary['compiled'] = {'pipeline': program.pipeline, 'depth': program.depth,
-                               'context_depth': program.context_depth, 'traced_depth': program.traced_depth,
-                               'ring_dim': program.ring_dim, 'counts': dict(program.counts)}
+        summary['compiled'] = {
+            'pipeline': program.pipeline,
+            'depth': program.depth,
+            'context_depth': program.context_depth,
+            'traced_depth': program.traced_depth,
+            'ring_dim': program.ring_dim,
+            'counts': dict(program.counts),
+        }
     summary.update(extra or {})
     (out_dir / f'{name}.json').write_text(json.dumps(summary, indent=1))
-    print(json.dumps({k: v for k, v in summary.items()
-                      if k in ('name', 'final_accuracy', 'aggregation_s_per_round', 'upload_bytes_per_client',
-                               'ring_dim', 'wall_s')}), flush=True)
+    print(
+        json.dumps(
+            {
+                k: v
+                for k, v in summary.items()
+                if k
+                in (
+                    'name',
+                    'final_accuracy',
+                    'aggregation_s_per_round',
+                    'upload_bytes_per_client',
+                    'ring_dim',
+                    'wall_s',
+                )
+            }
+        ),
+        flush=True,
+    )
     return summary, model
 
 

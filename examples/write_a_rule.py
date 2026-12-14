@@ -13,11 +13,20 @@ threshold CKKS, and the error messages of rules that cannot be compiled.
 
 To run a rule in a session, pass it to CrypTFed(custom_aggregation=rule, ...).
 """
+
 import numpy as np
 from _shared import SEED  # noqa: F401  (sets up the import path)
 
-from cryptfed.compiler import (aggregation, approx, clip, CompilationError, compile_aggregation,
-                               divide_at_decryption, median, norm_sq)
+from cryptfed.compiler import (
+    aggregation,
+    approx,
+    clip,
+    CompilationError,
+    compile_aggregation,
+    divide_at_decryption,
+    median,
+    norm_sq,
+)
 
 NUM_CLIENTS, MODEL_SIZE = 8, 100_000
 
@@ -66,8 +75,14 @@ def coordinate_median(r):
 def show(rule, scheme, refresh=False):
     print(f"\n--- {rule.name} under {scheme.upper()}{' (threshold, with refreshes)' if refresh else ''} " + '-' * 30)
     try:
-        program = compile_aggregation(rule, NUM_CLIENTS, MODEL_SIZE, scheme=scheme, refresh=refresh,
-                                      weights=[100 + 37 * i for i in range(NUM_CLIENTS)])
+        program = compile_aggregation(
+            rule,
+            NUM_CLIENTS,
+            MODEL_SIZE,
+            scheme=scheme,
+            refresh=refresh,
+            weights=[100 + 37 * i for i in range(NUM_CLIENTS)],
+        )
         print(program.explain())
     except CompilationError as e:
         print(f"CompilationError: {e}")
@@ -78,9 +93,9 @@ def main():
         for scheme in ('ckks', 'bfv', 'bgv'):
             show(rule, scheme)
     show(clipped_updates, 'ckks')
-    show(coordinate_median, 'ckks')                  # too deep for one context: refused
-    show(coordinate_median, 'ckks', refresh=True)    # threshold CKKS: refreshed by the key holders
-    show(coordinate_median, 'bfv')                   # comparisons are CKKS only
+    show(coordinate_median, 'ckks')  # too deep for one context: refused
+    show(coordinate_median, 'ckks', refresh=True)  # threshold CKKS: refreshed by the key holders
+    show(coordinate_median, 'bfv')  # comparisons are CKKS only
 
     print('\n--- what cannot be compiled ' + '-' * 40)
 
