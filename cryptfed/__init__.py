@@ -74,7 +74,8 @@ class CrypTFed:
                  allow_individual_decryption: bool = False,
                  custom_aggregation: Any = None,
                  decryption_threshold: int = None,
-                 threshold_sharing: str = "shamir"):
+                 threshold_sharing: str = "shamir",
+                 seed: int = None):
         """
         Args:
             model_fn: Builds a fresh compiled Keras model (called by the server,
@@ -119,6 +120,11 @@ class CrypTFed:
             decryption fuses t partial shares. 'replicated': C(n, t-1)
             additive shares, each held by n - t + 1 key holders, all fused at
             every decryption; it uses only OpenFHE's public API.
+            seed: Seeds the orchestrator's own generator for client sampling.
+                None draws it from Python's global random state when the
+                orchestrator is built. Either way the sampling no longer
+                depends on the clients, which reseed the global generators
+                when they train with deterministic_seed.
         """
 
         self.model_fn = model_fn
@@ -126,6 +132,7 @@ class CrypTFed:
         self.clients = clients
         self.x_test, self.y_test = test_data
         self.client_sampling_proportion = client_sampling_proportion
+        self._rng = random.Random(random.getrandbits(64) if seed is None else seed)
         
         # Initialize protocol state machine (always enabled for proper protocol execution)
         self.protocol_coordinator = ProtocolCoordinator()
@@ -404,7 +411,7 @@ class CrypTFed:
 
                 # --- Client Sampling ---
                 num_participating_clients = max(1, int(n_clients * self.client_sampling_proportion))
-                participating_clients = random.sample(self.clients, num_participating_clients)
+                participating_clients = self._rng.sample(self.clients, num_participating_clients)
                 logger.info(f"Round {round_num}: Sampled {len(participating_clients)} of {n_clients} clients.")
                 # ---------------------
 

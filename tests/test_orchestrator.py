@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from cryptfed import CrypTFed
-from conftest import make_clients, make_model
+from conftest import make_clients, make_data, make_model
 
 
 def test_run_returns_model_after_last_aggregation(test_data):
@@ -121,3 +121,53 @@ def test_fhe_cost_breakdown_is_logged(test_data, scheme, setting):
     assert counts["Round Aggregation Time"] == 2 and counts["Round Time"] == 2
     assert counts["Decryption Time"] >= 2
     assert (df[df["metric"].str.endswith("Time")]["value"] >= 0).all()
+
+
+def _sampled_ids(test_data, use_fhe, seed=5, rounds=3):
+    clients = make_clients(6, deterministic_seed=1)
+    trained = []
+    for c in clients:
+        original = c.execute_training_round
+
+        def wrapped(weights, _c=c, _f=original):
+            trained.append(_c.client_id)
+            return _f(weights)
+        c.execute_training_round = wrapped
+    CrypTFed(model_fn=make_model, clients=clients, test_data=(None, None), use_fhe=use_fhe,
+             num_rounds=rounds, client_sampling_proportion=0.5, enable_benchmarking=False,
+             seed=seed).run()
+    return trained
+
+
+def test_sampling_changes_between_rounds(test_data):
+    # Clients with deterministic_seed reseed the global generators while
+    # training. Sampling from them drew the same clients in every round
+    # after the first.
+    trained = _sampled_ids(test_data, False, rounds=5)
+    rounds = [frozenset(trained[i:i + 3]) for i in range(3, len(trained), 3)]
+    assert len(set(rounds)) > 1
+
+
+@pytest.mark.fhe
+def test_sampling_is_the_same_with_and_without_fhe(test_data):
+    assert _sampled_ids(test_data, False) == _sampled_ids(test_data, True)
+
+
+def test_sampling_follows_the_seed(test_data):
+    assert _sampled_ids(test_data, False, seed=5) == _sampled_ids(test_data, False, seed=5)
+    assert _sampled_ids(test_data, False, seed=5) != _sampled_ids(test_data, False, seed=6)
+
+
+def test_attacks_do_not_touch_the_global_numpy_state():
+    from cryptfed.core.federated_client import FederatedClient
+    x, y = make_data(64)
+    client = FederatedClient(client_id="c", model_fn=make_model, x_train=x, y_train=y, local_epochs=1,
+                             byzantine=True, attack_type="label_shuffling", deterministic_seed=3)
+    np.random.seed(0)
+    expected = np.random.rand()
+    np.random.seed(0)
+    first = client._label_shuffling_attack(y)
+    assert np.random.rand() == expected
+    again = FederatedClient(client_id="c", model_fn=make_model, x_train=x, y_train=y, local_epochs=1,
+                            byzantine=True, attack_type="label_shuffling", deterministic_seed=3)
+    np.testing.assert_array_equal(first, again._label_shuffling_attack(y))
