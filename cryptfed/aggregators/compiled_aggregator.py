@@ -4,6 +4,7 @@ import functools
 import logging
 import math
 import time
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Set
 
 
@@ -29,6 +30,11 @@ class CompiledAggregator(BaseAggregator):
     #: BFV/BGV: the context is verified to decrypt the setup's program with this
     #: many bits of noise to spare; a round's program may use all but one of them.
     NOISE_MARGIN_BITS = 4
+    #: Programs kept for reuse: a round whose clients, weights and plaintext
+    #: metrics match an earlier round's reuses its program instead of
+    #: compiling again (always the case with full participation and no
+    #: plaintext metrics).
+    PROGRAM_CACHE_SIZE = 8
     is_compiled = True
 
     def __init__(self, rule: Any, benchmark_manager: Any = None):
@@ -47,6 +53,7 @@ class CompiledAggregator(BaseAggregator):
         self.last_program: Any = None
         self.last_stats: Dict[str, Any] = {}
         self._warned: Set[str] = set()
+        self._programs: 'OrderedDict[Any, Any]' = OrderedDict()
         self.noise_budget: Optional[float] = None
 
     @property
@@ -174,6 +181,21 @@ class CompiledAggregator(BaseAggregator):
             )
 
     # ------------------------------------------------------------ rounds
+    def _program_for(self, num_clients: int, model_size: int, options: Dict[str, Any]):
+        """The program for a round, compiled or reused. Returns (program, cached)."""
+        from ..compiler import compile_aggregation
+
+        key = _freeze((num_clients, model_size, options))
+        program = self._programs.get(key)
+        if program is not None:
+            self._programs.move_to_end(key)
+            return program, True
+        program = compile_aggregation(self.rule, num_clients, model_size, **options)
+        self._programs[key] = program
+        if len(self._programs) > self.PROGRAM_CACHE_SIZE:
+            self._programs.popitem(last=False)
+        return program, False
+
     def run_round(
         self,
         models: List[Any],
@@ -198,19 +220,13 @@ class CompiledAggregator(BaseAggregator):
         refresh: threshold CKKS, ciphertexts -> refreshed ciphertexts (one round
             with the key holders, see ThresholdChannel.refresh).
         """
-        from ..compiler import compile_aggregation
 
         plain_values = [{k: float(v) for k, v in m.items() if self.metrics.get(k) == 'plain'} for m in metrics]
         start = time.time()
+        options: Dict[str, Any] = dict(weights=weights, client_ids=client_ids, metric_values=plain_values)
         if fhe_manager is not None and hasattr(fhe_manager, 'configure_integer'):
-            program = compile_aggregation(
-                self.rule,
-                len(models),
-                model_size,
+            options.update(
                 scheme=fhe_manager.SCHEME,
-                weights=weights,
-                client_ids=client_ids,
-                metric_values=plain_values,
                 context_depth=fhe_manager.mult_depth,
                 ring_dim=fhe_manager.cc.GetRingDimension(),
                 plaintext_bits=fhe_manager.plaintext_bits,
@@ -219,27 +235,14 @@ class CompiledAggregator(BaseAggregator):
                 pipeline=self.setup_program.pipeline if self.setup_program is not None else None,
             )
         elif fhe_manager is not None:
-            program = compile_aggregation(
-                self.rule,
-                len(models),
-                model_size,
-                weights=weights,
-                client_ids=client_ids,
-                metric_values=plain_values,
+            options.update(
                 context_depth=fhe_manager.mult_depth,
                 ring_dim=fhe_manager.cc.GetRingDimension(),
                 refresh=refresh is not None and self._can_refresh(fhe_manager),
             )
         else:
-            program = compile_aggregation(
-                self.rule,
-                len(models),
-                model_size,
-                weights=weights,
-                client_ids=client_ids,
-                metric_values=plain_values,
-                refresh=True,
-            )
+            options.update(refresh=True)
+        program, cached = self._program_for(len(models), model_size, options)
         compile_time = time.time() - start
         self.last_program = program
         for note in program.notes:
@@ -267,7 +270,12 @@ class CompiledAggregator(BaseAggregator):
             stats = {}
         eval_time = time.time() - start
         self.last_stats = dict(
-            stats, compile_seconds=compile_time, eval_seconds=eval_time, depth=program.depth, pipeline=program.pipeline
+            stats,
+            compile_cached=cached,
+            compile_seconds=compile_time,
+            eval_seconds=eval_time,
+            depth=program.depth,
+            pipeline=program.pipeline,
         )
         if self.benchmark_manager:
             self.benchmark_manager.log_event('Server', 'Aggregation Compile Time', compile_time)
@@ -275,3 +283,14 @@ class CompiledAggregator(BaseAggregator):
             if stats.get('refresh'):
                 self.benchmark_manager.log_event('Server', 'Refresh Time', stats['refresh_seconds'])
         return model, divisor
+
+
+def _freeze(value: Any) -> Any:
+    """A hashable copy of nested lists, tuples and dicts of plain values."""
+    if isinstance(value, dict):
+        return tuple(sorted((k, _freeze(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(v) for v in value)
+    if hasattr(value, 'item'):  # numpy scalar
+        return value.item()
+    return value
