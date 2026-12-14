@@ -8,6 +8,8 @@ cryptfed.compiler.aggregation are not listed here: they are passed as
 custom_aggregation and compiled by CompiledAggregator.
 """
 
+from typing import Any, Dict
+
 import warnings
 
 # Plaintext aggregators (always available)
@@ -32,13 +34,13 @@ except ImportError as e:
         "learning will work. Install openfhe and openfhe-numpy.",
         stacklevel=2,
     )
-    FedAvg = None
-    FedAvgMomentum = None
-    SecureKrum = None
+    FedAvg = None  # type: ignore[assignment,misc]
+    FedAvgMomentum = None  # type: ignore[assignment,misc]
+    SecureKrum = None  # type: ignore[assignment,misc]
     FHE_AVAILABLE = False
 
 # Name accepted by CrypTFed(aggregator_name=...) -> aggregator class
-aggregator_registry = {
+aggregator_registry: Dict[str, Any] = {
     # Plaintext aggregators
     "plaintext_fedavg": PlaintextFedAvg,
     "trimmed_mean": FedTrimmedMean,
