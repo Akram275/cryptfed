@@ -103,14 +103,23 @@ def execute(
         )
     index = {n: i for i, n in enumerate(topo)}
     order = sorted(topo, key=lambda n: (layer[n], G.op(n) != 'refresh', index[n]))
-    t0 = time.perf_counter()
+    # Drop each value after its last consumer, so that memory follows the
+    # widest layer of the graph rather than its size (thousands of nodes in
+    # comparison rules, each a ciphertext of several MB).
+    position = {n: i for i, n in enumerate(order)}
+    last_use: Dict[int, int] = {}
     for n in order:
+        for a in G.args(n):
+            last_use[a] = max(last_use.get(a, -1), position[n])
+    for r in roots:
+        last_use[r] = len(order)
+    t0 = time.perf_counter()
+    for pos, n in enumerate(order):
         op, args, attr = G.nodes[n]
         if op == 'refresh':
             if n not in val:
                 run_refreshes([m for m in order if G.op(m) == 'refresh' and layer[m] == layer[n]])
-            continue
-        if op == 'var':
+        elif op == 'var':
             x = bindings[attr[0]]
             val[n] = ('v', [_raw(c) for c in x], False) if isinstance(x, (list, tuple)) else ('s', _raw(x), False)
         elif op == 'const':
@@ -178,6 +187,9 @@ def execute(
             val[n] = map_ct(v, lambda x: cc.EvalChebyshevSeries(x, cs, lo, hi))
         else:
             raise ValueError(op)
+        for a in set(args):
+            if last_use.get(a) == pos:
+                val.pop(a, None)
     outputs = []
     for r in roots:
         v = relin_node(r)
