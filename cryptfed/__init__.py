@@ -12,7 +12,6 @@ cryptfed.compiler.aggregation and compiled for the chosen FHE scheme.
 __version__ = "0.2.0"
 
 import numpy as np
-import copy
 import time
 from tqdm import tqdm
 import contextlib
@@ -44,6 +43,17 @@ def configure_logging(level=logging.INFO):
     logging.getLogger('cryptfed').setLevel(level)
 from .core.federated_client import FederatedClient
 from typing import List, Callable, Tuple, Dict, Any
+
+__all__ = [
+    "CrypTFed",
+    "FederatedClient",
+    "FederatedServer",
+    "OrchestratorState",
+    "ClientState",
+    "StateTransitionError",
+    "ProtocolViolationError",
+    "configure_logging",
+]
 
 class CrypTFed:
     """
@@ -313,7 +323,7 @@ class CrypTFed:
                 client.apply_training_config(self.server.aggregator.client_config())
             # Ensure clients can log benchmarks even in plaintext mode by exposing the server's manager
             if self.server.benchmark_manager:
-                setattr(client, 'benchmark_manager', self.server.benchmark_manager)
+                client.benchmark_manager = self.server.benchmark_manager
 
         logger.info("Initializing global model...")
         self.server.initialize_encrypted_global_model()
