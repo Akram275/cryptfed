@@ -4,6 +4,7 @@ The server never holds a secret key. In single-key mode it keeps a public
 view of the FHE manager; in threshold mode it only relays public shares
 between the key holders (ThresholdChannel).
 """
+
 from typing import Callable, List, Any, Dict, Optional
 import numpy as np
 import logging
@@ -16,11 +17,13 @@ from .threshold_channel import ThresholdChannel, check_threshold, decryption_sha
 
 try:
     from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
+
     STATE_MACHINE_AVAILABLE = True
 except ImportError:
     STATE_MACHINE_AVAILABLE = False
     ServerStateMachine = None
     ServerState = None
+
 
 class FederatedServer:
     """
@@ -30,24 +33,30 @@ class FederatedServer:
     only relays public shares through the ThresholdChannel. Decryptions are
     run by the CrypTFed orchestrator through the clients.
     """
-    def __init__(self, model_fn: Callable,
-                 crypto_setting: str = "single_key",
-                 threshold_parties: int = 3,
-                 aggregator_name: str = "auto", aggregator_args: Dict = None,
-                 use_fhe: bool = True, fhe_scheme: str = "ckks",
-                 enable_benchmarking: bool = True,
-                 decryption_threshold: Optional[int] = None,
-                 threshold_sharing: str = "shamir",
-                 benchmark_manager: 'BenchmarkManager' = None,
-                 x_test: np.ndarray = None,
-                 y_test: np.ndarray = None,
-                 protocol_coordinator: 'ProtocolCoordinator' = None,
-                 custom_aggregation: Any = None):
+
+    def __init__(
+        self,
+        model_fn: Callable,
+        crypto_setting: str = "single_key",
+        threshold_parties: int = 3,
+        aggregator_name: str = "auto",
+        aggregator_args: Dict = None,
+        use_fhe: bool = True,
+        fhe_scheme: str = "ckks",
+        enable_benchmarking: bool = True,
+        decryption_threshold: Optional[int] = None,
+        threshold_sharing: str = "shamir",
+        benchmark_manager: 'BenchmarkManager' = None,
+        x_test: np.ndarray = None,
+        y_test: np.ndarray = None,
+        protocol_coordinator: 'ProtocolCoordinator' = None,
+        custom_aggregation: Any = None,
+    ):
 
         self.use_fhe = use_fhe
         self.crypto_setting = crypto_setting if self.use_fhe else "single_key"
         self.fhe_scheme = fhe_scheme
-        
+
         # Initialize state machine if coordinator provided
         if protocol_coordinator and STATE_MACHINE_AVAILABLE:
             self.state_machine = protocol_coordinator.register_server()
@@ -55,9 +64,13 @@ class FederatedServer:
             self.state_machine = None
 
         if self.crypto_setting == "threshold" and "threshold" not in self.fhe_scheme:
-            raise ValueError(f"Crypto setting is 'threshold' but FHE scheme '{self.fhe_scheme}' is not a threshold scheme.")
+            raise ValueError(
+                f"Crypto setting is 'threshold' but FHE scheme '{self.fhe_scheme}' is not a threshold scheme."
+            )
         if self.crypto_setting == "single_key" and "threshold" in self.fhe_scheme:
-            raise ValueError(f"Crypto setting is 'single_key' but FHE scheme '{self.fhe_scheme}' is a threshold scheme.")
+            raise ValueError(
+                f"Crypto setting is 'single_key' but FHE scheme '{self.fhe_scheme}' is a threshold scheme."
+            )
 
         self.threshold_parties = threshold_parties
         # t of the threshold_parties key holders decrypt (default: all of them)
@@ -80,7 +93,7 @@ class FederatedServer:
         self.x_test = x_test
         self.y_test = y_test
         self._model_for_eval = model_fn() if x_test is not None else None
-        
+
         self.fhe_manager = None
         if self.use_fhe:
             if self.fhe_scheme not in fhe_manager_registry:
@@ -100,6 +113,7 @@ class FederatedServer:
             if aggregator_name not in ("auto", None) or aggregator_args:
                 raise ValueError("Pass either custom_aggregation or aggregator_name/aggregator_args, not both.")
             from ..aggregators.compiled_aggregator import CompiledAggregator
+
             aggregator_class = CompiledAggregator
             aggregator_name = f"custom:{getattr(custom_aggregation, 'name', 'aggregation')}"
             self.aggregator = CompiledAggregator(custom_aggregation, benchmark_manager=self.benchmark_manager)
@@ -121,14 +135,18 @@ class FederatedServer:
             self.aggregator = aggregator_class(benchmark_manager=self.benchmark_manager, **(aggregator_args or {}))
         supported = getattr(self.aggregator, 'supported_schemes', None)
         if self.use_fhe and supported is not None and self.fhe_scheme not in supported:
-            raise ValueError(f"Aggregator '{aggregator_name}' supports the schemes {sorted(supported)} "
-                             f"under FHE, not '{self.fhe_scheme}'.")
-        if self.use_fhe :
-            logging.getLogger(__name__).info(f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}.")
-        else :
+            raise ValueError(
+                f"Aggregator '{aggregator_name}' supports the schemes {sorted(supported)} "
+                f"under FHE, not '{self.fhe_scheme}'."
+            )
+        if self.use_fhe:
+            logging.getLogger(__name__).info(
+                f"Server initialized in '{self.crypto_setting}' mode. Scheme: {self.fhe_scheme}. Aggregator: {aggregator_class.__name__}."
+            )
+        else:
             logging.getLogger(__name__).info("Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
         self._model_template = model_fn()
-        self.encrypted_global_model = None # The server's main state
+        self.encrypted_global_model = None  # The server's main state
         # The encrypted global model holds `divisor * model`. Integer schemes
         # cannot divide homomorphically, so their weighted sum is normalised by
         # whoever decrypts it; every other path leaves the divisor at 1.
@@ -146,8 +164,9 @@ class FederatedServer:
 
     def prepare_compiled_aggregation(self, clients_per_round: int, weights: List[float] = None):
         """Compile a custom aggregation and size the FHE context for it (before keys exist)."""
-        return self.aggregator.prepare(clients_per_round, self.model_size,
-                                       self.fhe_manager if self.use_fhe else None, weights=weights)
+        return self.aggregator.prepare(
+            clients_per_round, self.model_size, self.fhe_manager if self.use_fhe else None, weights=weights
+        )
 
     def init_session(self, clients: Optional[List[FederatedClient]] = None):
         """Create the crypto context and keys for the session (nothing without FHE).
@@ -164,9 +183,10 @@ class FederatedServer:
             else:
                 self.state_machine.transition_to(ServerState.IDLE)
                 return
-        
-        if not self.use_fhe: return
-        
+
+        if not self.use_fhe:
+            return
+
         if self.crypto_setting == "single_key":
             # The key pair is generated by a client and shared among clients
             # only; the server keeps a public view and can never decrypt.
@@ -178,23 +198,30 @@ class FederatedServer:
                 raise ValueError(f"Not enough clients ({len(clients)}) for threshold ({self.threshold_parties})")
 
             cc = self.fhe_manager.generate_crypto_context()
-            self.key_holders = clients[:self.threshold_parties]
+            self.key_holders = clients[: self.threshold_parties]
             logging.getLogger(__name__).info(f"Selected {len(self.key_holders)} clients as key holders.")
 
             # Dealer-free key generation: the server relays public shares only.
             self.threshold_channel = ThresholdChannel(cc)
             joint_public_key = self.threshold_channel.collaborative_keygen(
-                self.key_holders, with_sum_keys=self.fhe_manager.needs_sum_keys,
-                threshold=self.decryption_threshold, sharing=self.threshold_sharing)
+                self.key_holders,
+                with_sum_keys=self.fhe_manager.needs_sum_keys,
+                threshold=self.decryption_threshold,
+                sharing=self.threshold_sharing,
+            )
             if self.benchmark_manager and self.threshold_channel.share_distribution_bytes:
-                self.benchmark_manager.log_event('Key Generation', 'Key Share Distribution Bytes',
-                                                 self.threshold_channel.share_distribution_bytes, unit='bytes')
+                self.benchmark_manager.log_event(
+                    'Key Generation',
+                    'Key Share Distribution Bytes',
+                    self.threshold_channel.share_distribution_bytes,
+                    unit='bytes',
+                )
             self.fhe_manager.set_joint_public_key(joint_public_key)
-        
+
         # State: INITIALIZING_CRYPTO -> CRYPTO_READY
         if self.state_machine:
             self.state_machine.transition_to(ServerState.CRYPTO_READY)
-    
+
     def initialize_encrypted_global_model(self):
         """Encrypt the initial model under the session's public key."""
         initial_weights_list = self._model_template.get_weights()
@@ -208,7 +235,7 @@ class FederatedServer:
         weight_chunks = self.fhe_manager.split_vector(initial_weights_flat)
         self.encrypted_global_model = self.fhe_manager.encrypt(weight_chunks, "server_init")
         self.global_model_divisor = 1.0
-        
+
         # State: CRYPTO_READY -> MODEL_INITIALIZED -> IDLE
         if self.state_machine:
             self.state_machine.transition_to(ServerState.MODEL_INITIALIZED)
@@ -236,7 +263,7 @@ class FederatedServer:
     def get_encrypted_global_model(self, for_broadcast: bool = False) -> Any:
         """
         A simple getter for the server's encrypted state.
-        
+
         Args:
             for_broadcast: If True, transition to BROADCASTING_MODEL state
         """
@@ -245,8 +272,13 @@ class FederatedServer:
             self.state_machine.transition_to(ServerState.BROADCASTING_MODEL)
         return self.encrypted_global_model
 
-    def aggregate_and_update(self, client_payloads: List[tuple], client_ids: List[str] = None,
-                             global_model: np.ndarray = None, decrypt_fn: Callable = None):
+    def aggregate_and_update(
+        self,
+        client_payloads: List[tuple],
+        client_ids: List[str] = None,
+        global_model: np.ndarray = None,
+        decrypt_fn: Callable = None,
+    ):
         """Securely aggregates client models and updates the internal encrypted global model state.
 
         Plaintext aggregators also receive the ids of the sending clients and
@@ -255,7 +287,8 @@ class FederatedServer:
         Interactive encrypted aggregators (SecureKrum) get decrypt_fn, a
         decryption service run by the clients' decryption parties.
         """
-        if not client_payloads: return
+        if not client_payloads:
+            return
         if getattr(self.aggregator, 'is_compiled', False):
             return self._aggregate_compiled_payloads(client_payloads, client_ids, global_model)
 
@@ -269,13 +302,14 @@ class FederatedServer:
             # Now transition to aggregating
             if self.state_machine.current_state == ServerState.RECEIVING_UPDATES:
                 self.state_machine.transition_to(ServerState.AGGREGATING_UPDATES)
-        
+
         updates, weights = zip(*client_payloads)
 
         new_encrypted_model = None
         if not self.use_fhe:
-            aggregated_vector = self.aggregator.aggregate(list(updates), list(weights),
-                                                          client_ids=client_ids, global_model=global_model)
+            aggregated_vector = self.aggregator.aggregate(
+                list(updates), list(weights), client_ids=client_ids, global_model=global_model
+            )
             temp_model = self._model_template
             current_pos = 0
             new_weights = []
@@ -286,8 +320,13 @@ class FederatedServer:
             new_encrypted_model = new_weights
         elif getattr(self.aggregator, 'aggregates_whole_updates', False):
             new_encrypted_model = self.aggregator.aggregate_updates(
-                list(updates), list(weights), cc=self.fhe_manager.cc,
-                slot_count=self.fhe_manager.slot_count, decrypt_fn=decrypt_fn, client_ids=client_ids)
+                list(updates),
+                list(weights),
+                cc=self.fhe_manager.cc,
+                slot_count=self.fhe_manager.slot_count,
+                decrypt_fn=decrypt_fn,
+                client_ids=client_ids,
+            )
         else:
             num_chunks = len(updates[0])
             aggregated_chunks = []
@@ -295,33 +334,34 @@ class FederatedServer:
                 # A user-defined aggregator combining ciphertexts chunk by chunk
                 # (the built-in rules are compiled, see _aggregate_compiled_payloads).
                 chunks_for_this_index = [client_update[i] for client_update in updates]
-                aggregated_chunk = self.aggregator.aggregate(chunks_for_this_index, list(weights),
-                                                             cc=self.fhe_manager.cc,
-                                                             vec_len=self.fhe_manager.slot_count)
+                aggregated_chunk = self.aggregator.aggregate(
+                    chunks_for_this_index, list(weights), cc=self.fhe_manager.cc, vec_len=self.fhe_manager.slot_count
+                )
                 aggregated_chunks.append(aggregated_chunk)
             new_encrypted_model = aggregated_chunks
 
         self.encrypted_global_model = new_encrypted_model
         self.global_model_divisor = float(getattr(self.aggregator, 'output_divisor', 1.0)) if self.use_fhe else 1.0
-        
+
         # State: AGGREGATING_UPDATES -> MODEL_UPDATED -> IDLE
         if self.state_machine:
             self.state_machine.transition_to(ServerState.MODEL_UPDATED)
             self.state_machine.transition_to(ServerState.IDLE)
-        
+
         # Track memory usage if benchmarking is enabled
         if self.benchmark_manager:
             import psutil
+
             process = psutil.Process()
             memory_usage = process.memory_info().rss / (1024 * 1024)  # Convert to MB
             self.benchmark_manager.log_event('server', 'Peak Memory Usage', memory_usage, unit='MB')
-            
+
             # If we have test data, evaluate model metrics
             if self.x_test is not None and self._model_for_eval is not None:
                 # We'll evaluate metrics after decryption in the high-level orchestrator
                 # This is just placeholder to show where metrics would be collected
                 pass
-    
+
     def _aggregate_compiled_payloads(self, client_payloads, client_ids=None, global_model=None):
         """aggregate_and_update for a compiled aggregator (e.g. the built-in FedAvg).
 
@@ -330,8 +370,10 @@ class FederatedServer:
         from divide_at_decryption is left in pending_divisor for the decryptors.
         """
         if self.aggregator.metrics:
-            raise ValueError("This aggregation reads client metrics: run it through CrypTFed, which "
-                             "collects them from the clients' payloads.")
+            raise ValueError(
+                "This aggregation reads client metrics: run it through CrypTFed, which "
+                "collects them from the clients' payloads."
+            )
         updates, weights = zip(*client_payloads)
         ids = list(client_ids) if client_ids else [f"client_{i}" for i in range(len(updates))]
         program = self.aggregator.setup_program
@@ -342,8 +384,14 @@ class FederatedServer:
                 global_model = np.asarray(global_model, dtype=np.float64)
         self.aggregate_compiled(list(updates), list(weights), ids, [{} for _ in updates], global_model)
 
-    def aggregate_compiled(self, models: List[Any], weights: List[float], client_ids: List[str],
-                           metrics: List[Dict[str, Any]], global_model: Any = None):
+    def aggregate_compiled(
+        self,
+        models: List[Any],
+        weights: List[float],
+        client_ids: List[str],
+        metrics: List[Dict[str, Any]],
+        global_model: Any = None,
+    ):
         """Run a compiled custom aggregation and make its result the global model."""
         if self.state_machine:
             if self.state_machine.current_state in (ServerState.BROADCASTING_MODEL, ServerState.IDLE):
@@ -356,12 +404,18 @@ class FederatedServer:
             channel, holders, manager = self.threshold_channel, list(self.key_holders), self.fhe_manager
             refresh = lambda cts: channel.refresh(holders, cts, manager.joint_public_key)
         model, divisor = self.aggregator.run_round(
-            models, weights, client_ids, metrics, global_model, self.model_size,
-            self.fhe_manager if self.use_fhe else None, refresh=refresh)
+            models,
+            weights,
+            client_ids,
+            metrics,
+            global_model,
+            self.model_size,
+            self.fhe_manager if self.use_fhe else None,
+            refresh=refresh,
+        )
 
         if self.use_fhe:
-            model_divisor, factor = self.aggregator.last_program.output_divisors(
-                self.fhe_manager.quantization_scale)
+            model_divisor, factor = self.aggregator.last_program.output_divisors(self.fhe_manager.quantization_scale)
             self.encrypted_global_model = model
             self.global_model_divisor = model_divisor
             self.pending_divisor = divisor
@@ -377,15 +431,17 @@ class FederatedServer:
     def _reshape(self, vector: np.ndarray) -> List[np.ndarray]:
         out, pos = [], 0
         for layer in self._model_template.get_weights():
-            out.append(np.asarray(vector[pos:pos + layer.size]).reshape(layer.shape))
+            out.append(np.asarray(vector[pos : pos + layer.size]).reshape(layer.shape))
             pos += layer.size
         return out
 
     def get_public_context(self) -> dict:
         """What clients need to encrypt: the context (and, single-key, the public key)."""
-        if not self.use_fhe: return None
+        if not self.use_fhe:
+            return None
         if self.crypto_setting == "threshold":
-            if not self.fhe_manager.cc: raise ValueError("CryptoContext not generated.")
+            if not self.fhe_manager.cc:
+                raise ValueError("CryptoContext not generated.")
             return {"cc": self.fhe_manager.cc}
         else:
             return self.fhe_manager.get_public_context()

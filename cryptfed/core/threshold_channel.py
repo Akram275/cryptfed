@@ -24,6 +24,7 @@ With t = n each share has exactly one holder. The number of shares is C(n, t - 1
 
 With t = n both are OpenFHE's n-of-n protocol.
 """
+
 import itertools
 import logging
 from math import comb
@@ -52,12 +53,16 @@ def check_threshold(n: int, t: Optional[int], sharing: str = 'shamir') -> int:
     if n < 2:
         raise ValueError("Threshold mode needs at least 2 key holders.")
     if not 2 <= t <= n:
-        raise ValueError(f"decryption_threshold must be between 2 and the number of key holders ({n}), got {t}. "
-                         f"With t = 1 any single key holder could decrypt: use crypto_setting='single_key'.")
+        raise ValueError(
+            f"decryption_threshold must be between 2 and the number of key holders ({n}), got {t}. "
+            f"With t = 1 any single key holder could decrypt: use crypto_setting='single_key'."
+        )
     if sharing == 'replicated' and num_shares(n, t) > MAX_SHARES:
-        raise ValueError(f"A {t}-of-{n} threshold needs {num_shares(n, t)} replicated key shares (more than "
-                         f"{MAX_SHARES}). Use threshold_sharing='shamir', fewer key holders, or a threshold "
-                         f"closer to 2 or to {n}.")
+        raise ValueError(
+            f"A {t}-of-{n} threshold needs {num_shares(n, t)} replicated key shares (more than "
+            f"{MAX_SHARES}). Use threshold_sharing='shamir', fewer key holders, or a threshold "
+            f"closer to 2 or to {n}."
+        )
     return t
 
 
@@ -91,6 +96,7 @@ class ThresholdChannel:
     sharing the key holder that draws a share sends a copy to the other
     holders of that share.
     """
+
     def __init__(self, cc: Any):
         if cc is None:
             raise ValueError("ThresholdChannel requires a valid CryptoContext.")
@@ -100,7 +106,7 @@ class ThresholdChannel:
         self.key_holders: List[Any] = []
         self.shares: List[Tuple[int, ...]] = []
         self.sharing = 'shamir'
-        self.points: List[int] = []         # Shamir evaluation point of each key holder
+        self.points: List[int] = []  # Shamir evaluation point of each key holder
         self.share_distribution_bytes = 0
 
     @property
@@ -108,8 +114,13 @@ class ThresholdChannel:
         """Additive key shares behind the joint key (n with Shamir sharing)."""
         return len(self.shares)
 
-    def collaborative_keygen(self, key_holders: List[Any], with_sum_keys: bool = False,
-                             threshold: Optional[int] = None, sharing: str = 'shamir') -> Any:
+    def collaborative_keygen(
+        self,
+        key_holders: List[Any],
+        with_sum_keys: bool = False,
+        threshold: Optional[int] = None,
+        sharing: str = 'shamir',
+    ) -> Any:
         """
         Runs the multiparty key generation and returns the joint public key.
 
@@ -141,7 +152,7 @@ class ThresholdChannel:
         joint_tag = joint_public_key.GetKeyTag()
         self.share_distribution_bytes = 0
         for j, holders in enumerate(self.shares):
-            for h in holders[1:]:   # private channel from the drawer to the other holders
+            for h in holders[1:]:  # private channel from the drawer to the other holders
                 blob = key_holders[drawer[j]].export_key_share(j)
                 self.share_distribution_bytes += len(blob)
                 key_holders[h].receive_key_share(j, blob)
@@ -175,6 +186,7 @@ class ThresholdChannel:
         to the others (over private channels between key holders), and keeps
         the sum of the shares it receives."""
         from . import shamir
+
         logging.getLogger(__name__).info(f"--- Channel: Shamir {self.threshold}-of-{self.num_parties} resharing ---")
         self.points = list(range(1, self.num_parties + 1))
         points = dict(enumerate(self.points))
@@ -205,21 +217,21 @@ class ThresholdChannel:
         unknown = [c for c in offered if all(c is not h for h in self.key_holders)]
         if unknown:
             raise ValueError("Some of the given clients are not key holders of this channel.")
-        online = [i for i, c in enumerate(self.key_holders)
-                  if id(c) in offered_ids and getattr(c, 'online', True)]
+        online = [i for i, c in enumerate(self.key_holders) if id(c) in offered_ids and getattr(c, 'online', True)]
         if len(online) < self.threshold:
             raise KeyHoldersUnavailable(
                 f"Threshold decryption needs {self.threshold} of the {self.num_parties} key holders, but only "
-                f"{len(online)} are available.")
+                f"{len(online)} are available."
+            )
         if self.sharing == 'shamir' and self.threshold < self.num_parties:
-            chosen = online[:self.threshold]
+            chosen = online[: self.threshold]
             active = tuple(self.points[i] for i in chosen)
             return [(self.key_holders[i], {'active': active}) for i in chosen]
         load = {i: 0 for i in online}
         pairs = []
         for j, holders in enumerate(self.shares):
             candidates = [h for h in holders if h in load]
-            h = min(candidates, key=lambda i: (load[i], i))   # never empty: |online| >= t
+            h = min(candidates, key=lambda i: (load[i], i))  # never empty: |online| >= t
             load[h] += 1
             pairs.append((self.key_holders[h], {'share_id': j}))
         return pairs
@@ -235,8 +247,10 @@ class ThresholdChannel:
         under BFV/BGV, or fail under CKKS).
         """
         pairs = self.assignment(key_holders)
-        return [client.get_decryption_share(self.cc, ciphertext, lead=(k == 0), **key)
-                for k, (client, key) in enumerate(pairs)]
+        return [
+            client.get_decryption_share(self.cc, ciphertext, lead=(k == 0), **key)
+            for k, (client, key) in enumerate(pairs)
+        ]
 
     def refresh(self, key_holders: Optional[List[Any]], ciphertexts: List[Any], joint_public_key: Any) -> List[Any]:
         """Interactive refresh of CKKS ciphertexts (OpenFHE IntMPBoot*, Mouchet et
@@ -255,13 +269,15 @@ class ThresholdChannel:
         for ct in ciphertexts:
             adj = cc.IntMPBootAdjustScale(getattr(ct, 'data', ct))
             c1 = adj.Clone()
-            c1.RemoveElement(0)             # the key holders only need c1
+            c1.RemoveElement(0)  # the key holders only need c1
             adjusted.append(adj)
             randoms.append(cc.IntMPBootRandomElementGen(joint_public_key))
             c1s.append(c1)
         shares = [client.get_refresh_shares(cc, c1s, randoms, **key) for client, key in pairs]
-        return [cc.IntMPBootEncrypt(joint_public_key, cc.IntMPBootAdd([s[i] for s in shares]), randoms[i], adj)
-                for i, adj in enumerate(adjusted)]
+        return [
+            cc.IntMPBootEncrypt(joint_public_key, cc.IntMPBootAdd([s[i] for s in shares]), randoms[i], adj)
+            for i, adj in enumerate(adjusted)
+        ]
 
 
 def share_counts(n: int, t: int) -> Dict[str, int]:

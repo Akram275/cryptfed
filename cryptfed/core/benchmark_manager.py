@@ -10,6 +10,7 @@ After a session the log can be read as a DataFrame (get_benchmark_data),
 reduced to per-metric statistics (summarize) or to one row per round
 (per_round), written to CSV (export_to_csv, export_all) and plotted.
 """
+
 import logging
 from datetime import datetime
 from enum import Enum, auto
@@ -23,6 +24,7 @@ import pandas as pd
 def _pyplot():
     """Import matplotlib only when a plot is drawn (it is slow to import)."""
     import matplotlib.pyplot as plt
+
     return plt
 
 
@@ -37,11 +39,12 @@ def _seaborn():
 
 class BenchmarkProfile(Enum):
     """Groups of metrics. Only the metrics of the active profiles are logged."""
+
     FHE_COMPUTATION = auto()  # encryption/decryption/homomorphic times
-    FHE_BANDWIDTH = auto()    # ciphertext and key sizes, network transfer
-    MODEL_PERFORMANCE = auto() # accuracy, loss, convergence
-    MEMORY_USAGE = auto()     # memory consumption
-    ALL = auto()              # enable all metrics
+    FHE_BANDWIDTH = auto()  # ciphertext and key sizes, network transfer
+    MODEL_PERFORMANCE = auto()  # accuracy, loss, convergence
+    MEMORY_USAGE = auto()  # memory consumption
+    ALL = auto()  # enable all metrics
 
 
 class BenchmarkManager:
@@ -63,39 +66,59 @@ class BenchmarkManager:
         self.logs: List[Dict] = []
         self.current_round: int = 0
         self.custom_metrics: Dict[str, Dict] = {}
-        self.active_profiles: Set[BenchmarkProfile] = (
-            {BenchmarkProfile.ALL} if profiles is None else set(profiles)
-        )
+        self.active_profiles: Set[BenchmarkProfile] = {BenchmarkProfile.ALL} if profiles is None else set(profiles)
         self.logger = logging.getLogger(__name__)
-        
+
         # Metric names of each profile. A metric may belong to several
         # profiles; metrics matched by none are only logged under ALL.
         self.profile_metrics: Dict[BenchmarkProfile, Set[str]] = {
             BenchmarkProfile.FHE_COMPUTATION: {
-                'Encryption Time', 'Decryption Time', 'Homomorphic Operation Time',
-                'Key Generation Time', 'Context Generation Time', 'Setup Time',
-                'Refresh Time', 'Aggregation Compile Time', 'Round Time',
+                'Encryption Time',
+                'Decryption Time',
+                'Homomorphic Operation Time',
+                'Key Generation Time',
+                'Context Generation Time',
+                'Setup Time',
+                'Refresh Time',
+                'Aggregation Compile Time',
+                'Round Time',
             },
             BenchmarkProfile.FHE_BANDWIDTH: {
-                'Ciphertext Size', 'Public Key Size', 'Private Key Size',
-                'Evaluation Key Size', 'Network Transfer Size', 'Key Share Distribution Bytes',
+                'Ciphertext Size',
+                'Public Key Size',
+                'Private Key Size',
+                'Evaluation Key Size',
+                'Network Transfer Size',
+                'Key Share Distribution Bytes',
             },
             BenchmarkProfile.MODEL_PERFORMANCE: {
-                'Model Accuracy', 'Final Accuracy', 'Model Loss', 'Training Time',
-                'Local Train Time', 'Convergence Rate', 'Client Update Size'
+                'Model Accuracy',
+                'Final Accuracy',
+                'Model Loss',
+                'Training Time',
+                'Local Train Time',
+                'Convergence Rate',
+                'Client Update Size',
             },
             BenchmarkProfile.MEMORY_USAGE: {
-                'Peak Memory Usage', 'Average Memory Usage',
-                'Memory Growth Rate', 'Garbage Collection Time'
-            }
+                'Peak Memory Usage',
+                'Average Memory Usage',
+                'Memory Growth Rate',
+                'Garbage Collection Time',
+            },
         }
-        self.logger.info(
-            f"BenchmarkManager initialized with profiles: {[p.name for p in self.active_profiles]}"
-        )
+        self.logger.info(f"BenchmarkManager initialized with profiles: {[p.name for p in self.active_profiles]}")
 
-    def register_metric(self, name: str, fn: Callable, profile: BenchmarkProfile,
-                       trigger: str = 'round_end', unit: str = '', 
-                       requires: List[str] = None, **kwargs):
+    def register_metric(
+        self,
+        name: str,
+        fn: Callable,
+        profile: BenchmarkProfile,
+        trigger: str = 'round_end',
+        unit: str = '',
+        requires: List[str] = None,
+        **kwargs,
+    ):
         """Register a custom metric function to be evaluated automatically.
 
         The orchestrator calls evaluate_custom_metrics('round_end', ...) after
@@ -123,25 +146,25 @@ class BenchmarkManager:
         """
         if name in self.custom_metrics:
             self.logger.warning(f"Overwriting existing metric: {name}")
-            
+
         self.custom_metrics[name] = {
             'function': fn,
             'profile': profile,
             'trigger': trigger,
             'unit': unit,
             'requires': requires or [],
-            'static_args': kwargs
+            'static_args': kwargs,
         }
         # Add to profile metrics mapping
         if profile not in self.profile_metrics:
             self.profile_metrics[profile] = set()
         self.profile_metrics[profile].add(name)
-        
+
         self.logger.info(f"Registered custom metric: {name} for profile {profile.name}")
-        
+
     def evaluate_custom_metrics(self, trigger: str, **kwargs):
         """Evaluate all custom metrics that match the given trigger.
-        
+
         Args:
             trigger: The trigger event ('round_end', 'experiment_end', etc.)
             **kwargs: Arguments available to the metric functions
@@ -149,18 +172,18 @@ class BenchmarkManager:
         for name, metric in self.custom_metrics.items():
             if metric['trigger'] != trigger:
                 continue
-                
+
             # Check if we have all required arguments
             if not all(req in kwargs for req in metric['requires']):
                 missing = [req for req in metric['requires'] if req not in kwargs]
                 self.logger.warning(f"Skipping metric {name}, missing args: {missing}")
                 continue
-                
+
             try:
                 # Prepare arguments for the metric function
                 fn_kwargs = {k: kwargs[k] for k in metric['requires']}
                 fn_kwargs.update(metric['static_args'])
-                
+
                 # Evaluate the metric
                 value = metric['function'](**fn_kwargs)
                 self.log_event('custom', name, value, metric['unit'])
@@ -198,10 +221,8 @@ class BenchmarkManager:
         of PROFILE_SUFFIXES.
         """
         name = metric_name.lower()
-        found = {profile for profile, names in self.profile_metrics.items()
-                 if name in {n.lower() for n in names}}
-        found.update(profile for suffix, profile in self.PROFILE_SUFFIXES.items()
-                     if name.endswith(suffix))
+        found = {profile for profile, names in self.profile_metrics.items() if name in {n.lower() for n in names}}
+        found.update(profile for suffix, profile in self.PROFILE_SUFFIXES.items() if name.endswith(suffix))
         return found
 
     def should_log_metric(self, metric_name: str) -> bool:
@@ -210,8 +231,9 @@ class BenchmarkManager:
             return True
         return bool(self.profiles_of(metric_name) & self.active_profiles)
 
-    def log_event(self, component_id: str, metric_name: str, value: float, unit: str = '',
-                  tags: Optional[Dict[str, str]] = None):
+    def log_event(
+        self, component_id: str, metric_name: str, value: float, unit: str = '', tags: Optional[Dict[str, str]] = None
+    ):
         """Record a timestamped metric event (if enabled by profile).
 
         value must convert to float; anything else (None, a string) is
@@ -234,7 +256,7 @@ class BenchmarkManager:
             'component_id': component_id,
             'metric': metric_name,
             'value': value,
-            'unit': unit or ''
+            'unit': unit or '',
         }
         for key, tag in (tags or {}).items():
             entry[f'tag_{key}' if key in entry else key] = tag
@@ -285,8 +307,9 @@ class BenchmarkManager:
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
-    def export_to_csv(self, filepath: Union[str, Path],
-                      filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+    def export_to_csv(
+        self, filepath: Union[str, Path], filter_profile: Optional[BenchmarkProfile] = None
+    ) -> Optional[Path]:
         """Write every logged event to a CSV file, one row per event.
 
         Columns are timestamp (ISO 8601), round, component_id, metric, value
@@ -305,8 +328,9 @@ class BenchmarkManager:
         self.logger.info(f"Exported benchmark data to {path}")
         return path
 
-    def summarize(self, by: Union[str, List[str]] = 'metric',
-                  filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
+    def summarize(
+        self, by: Union[str, List[str]] = 'metric', filter_profile: Optional[BenchmarkProfile] = None
+    ) -> pd.DataFrame:
         """Return count, mean, std, min, max and total of each metric.
 
         by groups the events, for example 'metric' (the default) or
@@ -321,8 +345,7 @@ class BenchmarkManager:
         units = df.groupby(keys)['unit'].first()
         return stats.join(units).reset_index()
 
-    def per_round(self, agg: str = 'mean',
-                  filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
+    def per_round(self, agg: str = 'mean', filter_profile: Optional[BenchmarkProfile] = None) -> pd.DataFrame:
         """Return one row per round and one column per metric.
 
         Each cell aggregates the metric's events of that round with agg
@@ -336,8 +359,12 @@ class BenchmarkManager:
         table.columns.name = None
         return table.reset_index()
 
-    def export_summary_csv(self, filepath: Union[str, Path], by: Union[str, List[str]] = 'metric',
-                           filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+    def export_summary_csv(
+        self,
+        filepath: Union[str, Path],
+        by: Union[str, List[str]] = 'metric',
+        filter_profile: Optional[BenchmarkProfile] = None,
+    ) -> Optional[Path]:
         """Write summarize(by) to a CSV file. Returns the path, or None."""
         df = self.summarize(by, filter_profile)
         if df.empty:
@@ -347,8 +374,9 @@ class BenchmarkManager:
         df.to_csv(path, index=False)
         return path
 
-    def export_rounds_csv(self, filepath: Union[str, Path], agg: str = 'mean',
-                          filter_profile: Optional[BenchmarkProfile] = None) -> Optional[Path]:
+    def export_rounds_csv(
+        self, filepath: Union[str, Path], agg: str = 'mean', filter_profile: Optional[BenchmarkProfile] = None
+    ) -> Optional[Path]:
         """Write per_round(agg) to a CSV file. Returns the path, or None."""
         df = self.per_round(agg, filter_profile)
         if df.empty:
@@ -389,7 +417,7 @@ class BenchmarkManager:
         'axes.labelsize': 12,
         'axes.grid': True,
         'grid.alpha': 0.25,
-        'lines.linewidth': 1.5
+        'lines.linewidth': 1.5,
     }
 
     def setup_plot_style(self):
@@ -405,8 +433,13 @@ class BenchmarkManager:
         _pyplot().close(fig)
         return path
 
-    def plot_time_series(self, metric_names: Union[str, List[str]], components: Optional[List[str]] = None,
-                         rolling_window: Optional[int] = None, save_path: Optional[Union[str, Path]] = None):
+    def plot_time_series(
+        self,
+        metric_names: Union[str, List[str]],
+        components: Optional[List[str]] = None,
+        rolling_window: Optional[int] = None,
+        save_path: Optional[Union[str, Path]] = None,
+    ):
         """Plot metrics against wall-clock time, optionally smoothed by a rolling mean."""
         with self.setup_plot_style():
             plt = _pyplot()
@@ -444,8 +477,13 @@ class BenchmarkManager:
             fig.autofmt_xdate()
             return self._finish(fig, save_path)
 
-    def plot_round_comparison(self, metric_name: str, group_by: str = 'component_id', plot_type: str = 'box',
-                              save_path: Optional[Union[str, Path]] = None):
+    def plot_round_comparison(
+        self,
+        metric_name: str,
+        group_by: str = 'component_id',
+        plot_type: str = 'box',
+        save_path: Optional[Union[str, Path]] = None,
+    ):
         """Plot a metric per round: a box (or violin) per round, or a line of
         round means when plot_type='line' or there is one value per round."""
         with self.setup_plot_style():
@@ -489,8 +527,9 @@ class BenchmarkManager:
             ax.set_title(f"{metric_name} Distribution by Round")
             return self._finish(fig, save_path)
 
-    def plot_profile_summary(self, profile: BenchmarkProfile, plot_type: str = 'bar',
-                             save_path: Optional[Union[str, Path]] = None):
+    def plot_profile_summary(
+        self, profile: BenchmarkProfile, plot_type: str = 'bar', save_path: Optional[Union[str, Path]] = None
+    ):
         """Plot the mean (and std) of every metric of a profile as bars or a radar."""
         with self.setup_plot_style():
             plt = _pyplot()
@@ -520,7 +559,9 @@ class BenchmarkManager:
 
             return self._finish(fig, save_path)
 
-    def plot_correlation_matrix(self, profile: Optional[BenchmarkProfile] = None, save_path: Optional[Union[str, Path]] = None):
+    def plot_correlation_matrix(
+        self, profile: Optional[BenchmarkProfile] = None, save_path: Optional[Union[str, Path]] = None
+    ):
         """Plot the correlation between metrics, using their per-round means."""
         with self.setup_plot_style():
             plt = _pyplot()

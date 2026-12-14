@@ -5,6 +5,7 @@ server. Some clients also hold key material: in single-key mode every client
 holds the shared key pair, in threshold mode the key holders hold shares
 of the joint key and take part in decryptions and refreshes.
 """
+
 from typing import List, Callable, Any, Tuple, Dict, Optional
 import numpy as np
 import time
@@ -17,6 +18,7 @@ import zlib
 
 try:
     from .protocol_state import ClientStateMachine, ClientState
+
     STATE_MACHINE_AVAILABLE = True
 except ImportError:
     STATE_MACHINE_AVAILABLE = False
@@ -53,16 +55,26 @@ class FederatedClient:
         proximal_mu: FedProx coefficient of (mu/2) ||w - w_global||^2
             (0 disables it; FedProx sets it for every client).
     """
-    def __init__(self, client_id: str, model_fn: Callable, x_train: np.ndarray, y_train: np.ndarray, local_epochs: int,
-                 local_lr: float = 0.001,
-                 verbose: int = 0,
-                 chunking_strategy: str = 'flatten',
-                 byzantine: bool = False, attack_type: str = None, attack_args: Dict = None,
-                 deterministic_seed: int = None,
-                 use_payload_mode: bool = False,
-                 validation_data: Tuple = None,
-                 custom_metrics_fn: Callable = None,
-                 proximal_mu: float = 0.0):
+
+    def __init__(
+        self,
+        client_id: str,
+        model_fn: Callable,
+        x_train: np.ndarray,
+        y_train: np.ndarray,
+        local_epochs: int,
+        local_lr: float = 0.001,
+        verbose: int = 0,
+        chunking_strategy: str = 'flatten',
+        byzantine: bool = False,
+        attack_type: str = None,
+        attack_args: Dict = None,
+        deterministic_seed: int = None,
+        use_payload_mode: bool = False,
+        validation_data: Tuple = None,
+        custom_metrics_fn: Callable = None,
+        proximal_mu: float = 0.0,
+    ):
         self.client_id = client_id
         self.deterministic_seed = deterministic_seed
         # The attacks draw from their own generator, so that they neither
@@ -94,8 +106,9 @@ class FederatedClient:
         self.encryption_service = None
         if byzantine and attack_type not in ATTACK_TYPES:
             # A misspelt attack used to leave the "Byzantine" client honest.
-            raise ValueError(f"Unknown attack_type {attack_type!r} for a byzantine client; "
-                             f"choose one of {ATTACK_TYPES}.")
+            raise ValueError(
+                f"Unknown attack_type {attack_type!r} for a byzantine client; " f"choose one of {ATTACK_TYPES}."
+            )
         self.byzantine = byzantine
         self.attack_type = attack_type
         self.attack_args = attack_args or {}
@@ -132,7 +145,9 @@ class FederatedClient:
         self.online = True
 
         if self.byzantine:
-            logging.getLogger(__name__).warning(f"ATTENTION: Client {self.client_id} is a BYZANTINE client, attack: {self.attack_type}")
+            logging.getLogger(__name__).warning(
+                f"ATTENTION: Client {self.client_id} is a BYZANTINE client, attack: {self.attack_type}"
+            )
 
     def apply_training_config(self, config: Dict[str, Any]):
         """Apply training settings required by the aggregator (e.g. FedProx's mu).
@@ -153,14 +168,16 @@ class FederatedClient:
         Keras callback API, so it works with tf.keras and Keras 3 alike.
         """
         import importlib
+
         keras_module = importlib.import_module(type(self.model).__module__.split('.')[0])
         base = keras_module.callbacks.Callback
 
         # Global values of the trainable variables, matched by position in
         # model.weights (get_weights() follows the same order).
         trainable_ids = {id(v) for v in self.model.trainable_weights}
-        targets = [(v, np.asarray(g)) for v, g in zip(self.model.weights, global_model_weights)
-                   if id(v) in trainable_ids]
+        targets = [
+            (v, np.asarray(g)) for v, g in zip(self.model.weights, global_model_weights) if id(v) in trainable_ids
+        ]
         factor = self.local_lr * self.proximal_mu
 
         class _Proximal(base):
@@ -200,6 +217,7 @@ class FederatedClient:
         else:
             try:
                 import keras
+
                 keras.utils.set_random_seed(seed)
             except ImportError:
                 pass
@@ -248,15 +266,17 @@ class FederatedClient:
         if not self.key_shares:
             return None
         if len(self.key_shares) > 1:
-            raise RuntimeError(f"Client {self.client_id} holds {len(self.key_shares)} replicated key shares; "
-                               f"see key_shares.")
+            raise RuntimeError(
+                f"Client {self.client_id} holds {len(self.key_shares)} replicated key shares; " f"see key_shares."
+            )
         return next(iter(self.key_shares.values()))
 
     def _share(self, share_id: Optional[int]) -> Any:
         if share_id is None:
             if len(self.key_shares) != 1:
-                raise RuntimeError(f"Client {self.client_id} holds {len(self.key_shares)} key shares: "
-                                   f"name the share (share_id).")
+                raise RuntimeError(
+                    f"Client {self.client_id} holds {len(self.key_shares)} key shares: " f"name the share (share_id)."
+                )
             return next(iter(self.key_shares.values()))
         if share_id not in self.key_shares:
             raise RuntimeError(f"Client {self.client_id} does not hold key share {share_id}.")
@@ -290,8 +310,9 @@ class FederatedClient:
             return cc.KeySwitchGen(sk, sk)
         return cc.MultiKeySwitchGen(sk, sk, accumulated_key)
 
-    def multiply_relinearization_key(self, cc: Any, joint_switch_key: Any, joint_key_tag: str,
-                                     share_id: int = 0) -> Any:
+    def multiply_relinearization_key(
+        self, cc: Any, joint_switch_key: Any, joint_key_tag: str, share_id: int = 0
+    ) -> Any:
         """Round 2 of the joint relinearization key: multiply the joint key by s_j."""
         return cc.MultiMultEvalKey(self._share(share_id), joint_switch_key, joint_key_tag)
 
@@ -310,6 +331,7 @@ class FederatedClient:
         included). Returns, per point, the share to send to that key holder
         over a private channel (this key holder's own share included)."""
         from . import shamir
+
         sk = self._share(None)
         template, moduli, towers = shamir.key_to_towers(sk)
         self._shamir = {'template': template, 'moduli': moduli}
@@ -323,9 +345,12 @@ class FederatedClient:
         """Sum the received shares into this key holder's Shamir share of the
         joint key, and erase the additive share, which is no longer needed."""
         from . import shamir
+
         if len(self._shamir_received) != num_holders:
-            raise RuntimeError(f"Client {self.client_id} received {len(self._shamir_received)} Shamir shares, "
-                               f"expected {num_holders}.")
+            raise RuntimeError(
+                f"Client {self.client_id} received {len(self._shamir_received)} Shamir shares, "
+                f"expected {num_holders}."
+            )
         self._shamir['share'] = shamir.add(list(self._shamir_received.values()), self._shamir['moduli'])
         self._shamir_received = {}
         self.shamir_point = point
@@ -336,29 +361,41 @@ class FederatedClient:
         """This key holder's additive share of the joint key within the active
         set: its Shamir share times its Lagrange coefficient at 0."""
         from . import shamir
+
         if self._shamir is None or 'share' not in self._shamir:
             raise RuntimeError(f"Client {self.client_id} does not hold a Shamir key share.")
         key = self._active_keys.get(active_points)
         if key is None:
             moduli = self._shamir['moduli']
             factors = [shamir.lagrange_at_zero(active_points, self.shamir_point, q) for q in moduli]
-            key = shamir.towers_to_key(self._shamir['template'],
-                                       shamir.scale(self._shamir['share'], moduli, factors))
-            self._active_keys = {active_points: key}     # keep the latest active set only
+            key = shamir.towers_to_key(self._shamir['template'], shamir.scale(self._shamir['share'], moduli, factors))
+            self._active_keys = {active_points: key}  # keep the latest active set only
         return key
 
     def _key_for(self, share_id: Optional[int], active: Optional[Tuple[int, ...]]) -> Any:
         return self._active_key(tuple(active)) if active is not None else self._share(share_id)
 
-    def get_refresh_shares(self, cc: Any, c1_parts: List[Any], randoms: List[Any],
-                           share_id: Optional[int] = None, active: Optional[Tuple[int, ...]] = None) -> List[Any]:
+    def get_refresh_shares(
+        self,
+        cc: Any,
+        c1_parts: List[Any],
+        randoms: List[Any],
+        share_id: Optional[int] = None,
+        active: Optional[Tuple[int, ...]] = None,
+    ) -> List[Any]:
         """Key holder's part of an interactive refresh (ThresholdChannel.refresh),
         with one replicated share, or with its Shamir share within an active set."""
         sk = self._key_for(share_id, active)
         return [cc.IntMPBootDecrypt(sk, c1, a) for c1, a in zip(c1_parts, randoms)]
 
-    def get_decryption_share(self, cc: Any, ciphertext: Any, lead: bool = False,
-                             share_id: Optional[int] = None, active: Optional[Tuple[int, ...]] = None) -> Any:
+    def get_decryption_share(
+        self,
+        cc: Any,
+        ciphertext: Any,
+        lead: bool = False,
+        share_id: Optional[int] = None,
+        active: Optional[Tuple[int, ...]] = None,
+    ) -> Any:
         """Partial decryption of one ciphertext with one of this client's key shares.
 
         Exactly one share per ciphertext produces the lead partial decryption;
@@ -382,6 +419,7 @@ class FederatedClient:
         # The FHE manager's decrypt method returns a list of padded chunks.
         # The client simply passes this result up to the orchestrator.
         return self.encryption_service.decrypt(encrypted_chunks)
+
     # ----------------------------------------------------
 
     def _flatten_weights(self, weights: List[np.ndarray]) -> np.ndarray:
@@ -394,7 +432,9 @@ class FederatedClient:
 
     def _random_noise_attack(self, weights: List[np.ndarray]) -> List[np.ndarray]:
         scale = self.attack_args.get("scale", 1.0)
-        logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a RANDOM NOISE attack with scale {scale}.")
+        logging.getLogger(__name__).warning(
+            f"Client {self.client_id} is performing a RANDOM NOISE attack with scale {scale}."
+        )
         return [w + self._rng.normal(loc=0, scale=scale, size=w.shape).astype(w.dtype) for w in weights]
 
     def _gradient_ascent_attack(self):
@@ -440,13 +480,16 @@ class FederatedClient:
         batch_size = 32
         steps_per_epoch = len(x_train_to_use) // batch_size
         callbacks = [self._proximal_callback(global_model_weights)] if self.proximal_mu > 0 else []
-        self.model.fit(x_train_to_use, y_train_to_use,
-                       epochs=self.local_epochs,
-                       batch_size=batch_size,
-                       steps_per_epoch=steps_per_epoch,
-                       shuffle=True,
-                       verbose=self.verbose,
-                       callbacks=callbacks)
+        self.model.fit(
+            x_train_to_use,
+            y_train_to_use,
+            epochs=self.local_epochs,
+            batch_size=batch_size,
+            steps_per_epoch=steps_per_epoch,
+            shuffle=True,
+            verbose=self.verbose,
+            callbacks=callbacks,
+        )
         local_train_time = time.time() - start_time
 
         self.model.optimizer.learning_rate.assign(original_lr)
@@ -530,7 +573,9 @@ class FederatedClient:
         if self.custom_metrics_fn is not None:
             # Pass model, validation data, and previous weights as context
             prev_weights = getattr(self, '_prev_global_weights', None)
-            extra_metrics = self.custom_metrics_fn(self.model, self.validation_data, previous_weights=prev_weights) or {}
+            extra_metrics = (
+                self.custom_metrics_fn(self.model, self.validation_data, previous_weights=prev_weights) or {}
+            )
 
         # Add local training metrics if validation data available
         if self.validation_data is not None:

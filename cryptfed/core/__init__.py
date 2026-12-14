@@ -10,7 +10,7 @@ from .protocol_state import (
     ServerState,
     ClientState,
     StateTransitionError,
-    ProtocolViolationError
+    ProtocolViolationError,
 )
 from .payload import (
     ClientPayload,
@@ -18,7 +18,7 @@ from .payload import (
     PayloadItemType,
     PayloadBuilder,
     create_legacy_payload,
-    extract_legacy_updates
+    extract_legacy_updates,
 )
 
 __all__ = [

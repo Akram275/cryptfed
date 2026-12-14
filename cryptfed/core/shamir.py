@@ -19,6 +19,7 @@ arrays (OpenFHE's moduli are below 2^61): dealing only multiplies by the small
 evaluation points, which stays in uint64 by shift-and-add, and only the
 Lagrange scaling, by a full-size factor, goes through Python integers.
 """
+
 import copy
 import json
 import os
@@ -27,8 +28,8 @@ from typing import Dict, List, Sequence, Tuple
 import numpy as np
 import openfhe
 
-Towers = List[np.ndarray]          # one uint64 array of residues per RNS tower
-_MAX_MODULUS = 1 << 62             # 2 * residue must fit in uint64
+Towers = List[np.ndarray]  # one uint64 array of residues per RNS tower
+_MAX_MODULUS = 1 << 62  # 2 * residue must fit in uint64
 
 
 def _towers_node(d: dict) -> list:
@@ -73,7 +74,7 @@ def uniform(size: int, q: int) -> np.ndarray:
 
 
 def _add_mod(a: np.ndarray, b: np.ndarray, q: np.uint64) -> np.ndarray:
-    s = a + b                                  # < 2q < 2^63: no overflow
+    s = a + b  # < 2q < 2^63: no overflow
     return np.where(s >= q, s - q, s)
 
 
@@ -105,7 +106,7 @@ def deal(towers: Towers, moduli: Sequence[int], xs: Sequence[int], t: int) -> Di
         for k, q in enumerate(moduli):
             q64 = np.uint64(q)
             acc = np.zeros(len(towers[k]), dtype=np.uint64)
-            for a in reversed(coeffs):         # Horner: (((a_{t-1}) x + a_{t-2}) x + ...) x + s
+            for a in reversed(coeffs):  # Horner: (((a_{t-1}) x + a_{t-2}) x + ...) x + s
                 acc = _mul_small(_add_mod(acc, a[k], q64), x, q64)
             share.append(_add_mod(acc, np.asarray(towers[k], dtype=np.uint64) % q64, q64))
         shares[x] = share
@@ -137,8 +138,10 @@ def lagrange_at_zero(active_xs: Sequence[int], x: int, q: int) -> int:
 
 def scale(towers: Towers, moduli: Sequence[int], factors: Sequence[int]) -> Towers:
     """towers[k] * factors[k] mod moduli[k] (full-size factors: Python integers)."""
-    return [(np.asarray(towers[k]).astype(object) * (f % q) % q).astype(np.uint64)
-            for k, (q, f) in enumerate(zip(moduli, factors))]
+    return [
+        (np.asarray(towers[k]).astype(object) * (f % q) % q).astype(np.uint64)
+        for k, (q, f) in enumerate(zip(moduli, factors))
+    ]
 
 
 def share_bytes(towers: Towers) -> int:
