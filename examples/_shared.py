@@ -237,6 +237,7 @@ def run_session(out_dir, name, model_fn, clients, test_data, rounds, extra=None,
     out_dir.mkdir(parents=True, exist_ok=True)
     seed_everything()
     start = time.time()
+    cryptfed_kwargs.setdefault('seed', SEED)  # client sampling
     orchestrator = CrypTFed(
         model_fn=model_fn, clients=clients, test_data=test_data, num_rounds=rounds, **cryptfed_kwargs
     )
