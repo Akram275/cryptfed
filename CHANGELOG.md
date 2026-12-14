@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Benchmark exports and plots create missing folders, return the path written, and plots return the figure when no `save_path` is given (they were closed unseen). Plots no longer change the global matplotlib style, the radar summary no longer has an empty frame, and the deprecated `boxplot(labels=)` is gone.
 - `log_event` drops non-numeric values with a warning instead of raising inside the training loop, and a tag can no longer overwrite a core column.
 - `Final Accuracy` is logged in percent, like `Model Accuracy`.
+- The CPU runtime of compiled rules kept every intermediate ciphertext until the end of the run, so large comparison rules (FoolsGold at ring 2^16) ran out of memory. It now frees each value after its last use, as the GPU backend does.
 
 ### Changed
 - Compiled aggregations reuse a round's program when the clients, their weights and the plaintext metrics repeat (`CompiledAggregator.PROGRAM_CACHE_SIZE` programs are kept), so a session with full participation compiles once instead of every round.
