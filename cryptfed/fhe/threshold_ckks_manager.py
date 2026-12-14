@@ -21,8 +21,8 @@ class ThresholdCKKSManager(CKKSParameters, BaseFHEManager):
 
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None, threshold: int = 3):
         super().__init__(security_level, benchmark_manager)
-        self.cc = None
-        self.joint_public_key = None
+        self.cc: Any = None  # OpenFHE CryptoContext
+        self.joint_public_key: Any = None
         self.quantization_scale = 1.0
         self.threshold = threshold
         # Joint EvalSum keys are generated, as single-key CKKS does.

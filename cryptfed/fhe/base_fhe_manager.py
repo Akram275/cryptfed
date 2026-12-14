@@ -16,8 +16,10 @@ class BaseFHEManager(ABC):
 
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):
         self.benchmark_manager = benchmark_manager
-        self._public_context = None
-        self._secret_key = None
+        # OpenFHE objects (no type information): the public context dict
+        # and the secret key, which public_view() leaves out.
+        self._public_context: Any = None
+        self._secret_key: Any = None
         self.security_level = security_level
         self.slot_count = 0  # set by the subclass once the context exists
 

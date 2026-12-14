@@ -4,7 +4,7 @@
 import logging
 import math
 import time
-from typing import Any, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 from openfhe import CCParamsBFVRNS, CCParamsBGVRNS, GenCryptoContext, PKESchemeFeature
@@ -28,6 +28,15 @@ class IntegerEncodingMixin:
     SCHEME = 'bfv'
     IS_THRESHOLD = False
     MAX_TOTAL_WEIGHT = 2**11
+
+    # Provided by BaseFHEManager or by the concrete manager.
+    cc: Any
+    slot_count: int
+    threshold: int
+    benchmark_manager: Any
+    _public_context: Any
+    _secret_key: Any
+    _require_secret_key: Callable[[], None]
     DEFAULT_PLAINTEXT_MODULUS = 17180557313  # 34 bits, = 1 mod 2^17
     DEFAULT_SCALE_BITS = 16
 
@@ -38,7 +47,7 @@ class IntegerEncodingMixin:
         self.quantization_scale = float(2**self.DEFAULT_SCALE_BITS)
         self.value_bound: Optional[float] = None
         self.needs_sum_keys = False
-        self._ring_cache = {}
+        self._ring_cache: Dict[Any, int] = {}
 
     def configure_integer(
         self,

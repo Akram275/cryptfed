@@ -22,8 +22,8 @@ class CKKSManager(CKKSParameters, BaseFHEManager):
 
     def __init__(self, security_level: str = 'standard', benchmark_manager: Any = None):
         super().__init__(security_level, benchmark_manager)
-        self.cc = None
-        self.keys = None
+        self.cc: Any = None  # OpenFHE CryptoContext
+        self.keys: Any = None  # OpenFHE KeyPair
         self.quantization_scale = 1.0
         self._init_ckks_params()
 
