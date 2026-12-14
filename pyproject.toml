@@ -113,7 +113,9 @@ ignore = ["B905", "B023"]
 
 [tool.mypy]
 python_version = "3.10"
-warn_return_any = true
+# OpenFHE and openfhe-numpy ship no type information, so values computed
+# from them are Any and returning them would be flagged everywhere.
+warn_return_any = false
 warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
