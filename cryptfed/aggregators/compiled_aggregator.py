@@ -55,6 +55,33 @@ class CompiledAggregator(BaseAggregator):
         self._warned: Set[str] = set()
         self._programs: 'OrderedDict[Any, Any]' = OrderedDict()
         self.noise_budget: Optional[float] = None
+        #: 'cpu', or 'gpu' / 'gpu:<index>' to evaluate CKKS programs with
+        #: FIDESlib (see set_device and cryptfed.compiler.gpu).
+        self.device = 'cpu'
+        self._gpu: Any = None
+
+    def set_device(self, device: str) -> None:
+        """Evaluate CKKS programs on 'cpu' or on a GPU ('gpu', 'gpu:1', ...).
+
+        The GPU path needs the FIDESlib worker (docs/gpu.md); BFV/BGV programs
+        always run on the CPU.
+        """
+        from ..compiler import gpu
+
+        index = gpu.parse_device(device)
+        if index is not None and not gpu.available():
+            raise RuntimeError(
+                f"device={device!r} needs the GPU worker, which is not built: run cryptfed/gpu/build.sh "
+                f"(see docs/gpu.md) or set {gpu.ENV_WORKER}."
+            )
+        self.close()
+        self.device = device
+        self._gpu = None if index is None else gpu.GPUBackend(index)
+
+    def close(self) -> None:
+        """Stop the GPU worker, if any (it also stops with the process)."""
+        if self._gpu is not None:
+            self._gpu.close()
 
     @property
     def requires_plaintext_updates(self) -> bool:
@@ -262,8 +289,17 @@ class CompiledAggregator(BaseAggregator):
 
         start = time.time()
         if fhe_manager is not None:
+            backend = self._gpu if program.plan is None else None
+            public_key = None
+            if backend is not None:
+                public_key = getattr(fhe_manager, 'joint_public_key', None) or fhe_manager.get_public_context()['pk']
             model, divisor, stats = program.run_encrypted(
-                fhe_manager.cc, fhe_manager.slot_count, bindings, refresh=refresh
+                fhe_manager.cc,
+                fhe_manager.slot_count,
+                bindings,
+                refresh=refresh,
+                backend=backend,
+                public_key=public_key,
             )
         else:
             model, divisor = program.run_plain(bindings)
