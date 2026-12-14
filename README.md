@@ -66,6 +66,10 @@ imports, with a warning, and only plaintext sessions work.
 tests, including end-to-end sessions for every scheme (about 10 minutes on 8
 cores).
 
+**Linting.** The dev extras also install the checks the code passes:
+`ruff check cryptfed tests examples`, `black --check cryptfed tests examples`
+and `mypy cryptfed` (settings in `pyproject.toml`).
+
 ## Quick Start
 
 ### Encrypted Federated Learning
