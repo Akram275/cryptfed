@@ -358,3 +358,21 @@ def test_depth_bound_certifies_optimal_programs():
     assert (prog.degree, prog.depth_bound, prog.total_depth) == (15, 4, 5)
     assert not prog.depth_optimal and '1 level(s) above' in prog.explain()
 
+
+@aggregation
+def tripled_product(r):
+    a, b = r.clients[0].model, r.clients[1].model
+    return 3 * (a * b) - 2 * a
+
+
+def test_integer_products_cost_no_level():
+    prog = compile_aggregation(tripled_product, 2, 100)
+    assert prog.depth == 1 and prog.depth_optimal
+    b = _bindings(2, 100)
+    out, _ = prog.run_plain(b)
+    a, c = b['client0.model'], b['client1.model']
+    np.testing.assert_allclose(out, 3 * a * c - 2 * a, rtol=1e-12)
+    m = _ckks(prog.depth)
+    model, _, stats = prog.run_encrypted(m.cc, m.slot_count, _encrypt_bindings(m, b))
+    np.testing.assert_allclose(m.join_chunks(m.decrypt(model), 100), out, atol=1e-6)
+    assert stats['ptct'] == 0
