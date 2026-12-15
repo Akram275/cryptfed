@@ -47,9 +47,25 @@ The compiler merges plaintext constants where they cost no depth, rewrites
 polynomials with depth-optimal evaluators (Estrin, Paterson-Stockmeyer, or
 OpenFHE's Chebyshev series for high degrees), rebalances products, and keeps the
 candidate with the lowest predicted cost for the ring dimension its depth needs.
+Power-basis polynomials are evaluated on their variable centred on its declared
+domain (x - c), which keeps their rounding small at no level, and products by a
+small integer (2 x, 3 x y) become additions, which cost no level either.
 It then evaluates with lazy relinearisation and one rotation-and-sum per vector.
 On the rule above (8 clients, 65,536 parameters) this took the circuit from
 depth 12 to 5 and the aggregation from about 31 s to 3.2 s.
+
+### How far from optimal
+
+`explain()` prints a lower bound on the depth of any circuit computing the rule
+(`depth bound`), with the rule's degree in the encrypted inputs, and says when
+the compiled circuit meets it. A ciphertext product at most doubles the degree,
+so a rule of degree D needs depth ceil(log2 D), and ceil(log2(D + 1)) when a
+top-degree term has a non-integer coefficient, which CKKS can only make with a
+product by a plaintext constant (one level). The degree is the formal degree of
+the graph, and comparisons and `approx` count as their polynomials, so the bound
+holds for the chosen approximation. FedAvg, FedNova and the fairness-weighted
+rules meet it, and `trust_fedavg` is one level above
+(`prog.depth_optimal`, `prog.depth_bound`).
 
 ## Schemes and client metrics
 
@@ -64,19 +80,26 @@ a bound the clients cannot exceed. Client metrics are sent through payload mode
 
 Comparisons are approximations valid on a domain, declared per call
 (`clip(delta, -tau, tau, domain=(-1, 1))`) or derived from `value_bound`. The
-compiler picks between two circuits for `|x|`: composite sign polynomials
-(Cheon, Kim and Kim, ASIACRYPT 2020), 3 levels per step, and a single Chebyshev
-interpolant, and reports the error and depth in `explain()`. At the default
-precision (an error of 1e-3 of the domain) one `|x|` costs about 16 levels and
-the ring dimension 65,536, so a clipping or coordinate-wise `minimum` rule fits
-in a single-key context. A value outside the domain gives a wrong result, so the
+compiler picks between two circuits for `|x|`: a composite sign polynomial and
+a single Chebyshev interpolant, and reports the error and depth in `explain()`.
+The composite is the shallowest that meets the precision among minimax
+composites of odd polynomials of degree 7 and 15 (Lee, Lee, Kim and No, IEEE
+TDSC 2021; `cryptfed/compiler/sign_tables.py`, designed by
+`tools/design_sign_polynomials.py`) and the g3/f3 composites of Cheon, Kim and
+Kim (ASIACRYPT 2020). At the default precision (an error of 1e-3 of the domain)
+one `|x|` costs 12 levels (16 with g3/f3) and the ring dimension 32,768 to
+65,536, so a clipping or coordinate-wise `minimum` rule fits in a single-key
+context. A value outside the domain gives a wrong result, so the
 domain must be a bound the clients cannot exceed. Comparisons need CKKS:
 BFV/BGV refuse them.
 
 ## Order statistics
 
 Order statistics over clients are compare-exchange networks of these
-comparisons (Batcher's odd-even merge sort, pruned to the ranks needed):
+comparisons, the shallowest once pruned to the ranks needed of Batcher's
+odd-even merge sort, the fastest sorting network known for up to 20 values
+(Dobbelaere's list) and, for a minimum or maximum, a tournament tree. The median
+of 10 values takes 7 comparisons in a row (Batcher: 10):
 `sort(xs)`, `order_stat(xs, k)`, `median(xs)`, `trimmed_mean(xs, trim)`,
 `max_of(xs)` and `min_of(xs)`, entry-wise on model vectors (the
 coordinate-wise median and trimmed mean of Yin et al., 2018) or on per-client
