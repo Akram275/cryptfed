@@ -116,9 +116,25 @@ def abs_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
     """Composite sign circuits for |x| = x * s(x) on [-1, 1]: (depth, error,
     steps, name), shallowest first (ties: smallest error)."""
     out = [(3 * (j + F_STEPS) + 1, err, _ckk_steps(j), f"x*g3^{j}f3^{F_STEPS}") for j, err, _ in composite_table()]
-    for depth, err, steps in sign_tables.ABS:
+    for depth, _, steps in sign_tables.ABS:
+        err, _ = _measure(steps)  # (the table's grid is coarser than _grid)
         out.append((depth, err, steps, "x*minimax" + str(tuple(len(c) - 1 for c in steps))))
     return tuple(sorted(out, key=lambda o: (o[0], o[1])))
+
+
+@functools.lru_cache(maxsize=None)
+def _measure(steps):
+    """(sup |x * s(x) - |x||, smallest gap where s is within SIGN_TOLERANCE of
+    sign, or inf if |s| exceeds 1 + SIGN_TOLERANCE) on [-1, 1]."""
+    x = _grid()
+    s = x
+    for c in steps:
+        s = np.polynomial.polynomial.polyval(s, c)
+    abs_err = float(np.max(np.abs(x * s - np.abs(x))))
+    if np.max(np.abs(s)) > 1 + SIGN_TOLERANCE:
+        return abs_err, math.inf
+    bad = (np.abs(s - np.sign(x)) > SIGN_TOLERANCE) & (x != 0)
+    return abs_err, float(np.max(np.abs(x[bad]))) if bad.any() else 0.0
 
 
 @functools.lru_cache(maxsize=None)
@@ -126,8 +142,10 @@ def sign_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
     """Composite sign circuits exact (within SIGN_TOLERANCE) for |x| >= gap on
     [-1, 1]: (depth, gap, steps, name), shallowest first."""
     out = [(3 * (j + F_STEPS), gap, _ckk_steps(j), f"g3^{j}f3^{F_STEPS}") for j, _, gap in composite_table()]
-    for depth, gap, steps in sign_tables.SIGN:
-        out.append((depth, gap, steps, "minimax" + str(tuple(len(c) - 1 for c in steps))))
+    for depth, _, steps in sign_tables.SIGN:
+        _, gap = _measure(steps)
+        if math.isfinite(gap):
+            out.append((depth, gap, steps, "minimax" + str(tuple(len(c) - 1 for c in steps))))
     return tuple(sorted(out, key=lambda o: (o[0], o[1])))
 
 
