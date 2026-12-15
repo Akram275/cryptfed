@@ -2,8 +2,12 @@
 max_of and min_of.
 
 Each is synthesised at trace time as a compare-exchange network on the
-values (Batcher's odd-even merge sort, extended to any n by padding with
-+infinity, so comparators that touch a padding wire are dropped). A
+values: the shallowest, once pruned to the requested outputs, of Batcher's
+odd-even merge sort (extended to any n by padding with +infinity, so
+comparators that touch a padding wire are dropped), the fastest sorting
+network known for n <= 20 (FAST_NETWORKS) and, for a minimum or a maximum, a
+tournament tree. For 10 values the median takes 7 comparisons in a row
+instead of Batcher's 10. A
 compare-exchange is a minimum and a maximum that share one |a - b| (see
 dsl.maximum), so it costs one comparison. Only the comparators the requested
 outputs depend on are evaluated: unused ones are never reached from the
@@ -261,18 +265,68 @@ def _values(xs, what):
     return xs
 
 
-def pruned_network(n: int, outputs) -> List[List[Tuple[int, int]]]:
-    """Batcher's network for n wires, keeping only the comparators that the
-    wires `outputs` depend on (backwards from the outputs)."""
+@functools.lru_cache(maxsize=None)
+def fast_network(n: int):
+    """The lowest-depth sorting network known for n wires (FAST_NETWORKS), or None."""
+    layers = FAST_NETWORKS.get(n)
+    if layers is None:
+        return None
+    return tuple(tuple(tuple(int(w) for w in c.split(':')) for c in layer.split()) for layer in layers)
+
+
+def tournament(n: int, rank: int):
+    """A balanced tree of comparators bringing the minimum (rank 0) or the
+    maximum (rank n - 1) to its wire: ceil(log2 n) layers, n - 1 comparators."""
+    wires = list(range(n)) if rank == 0 else list(range(n))[::-1]
+    layers = []
+    while len(wires) > 1:
+        layer, nxt = [], []
+        for k in range(0, len(wires) - 1, 2):
+            a, b = sorted((wires[k], wires[k + 1]))
+            layer.append((a, b))
+            nxt.append(a if rank == 0 else b)
+        if len(wires) % 2:
+            nxt.append(wires[-1])
+        layers.append(tuple(layer))
+        wires = nxt
+    return tuple(layers)
+
+
+def _prune(network, outputs):
     needed = set(outputs)
     keep = []
-    for layer in reversed(batcher_network(n)):
+    for layer in reversed(network):
         kept = [(i, j) for i, j in layer if i in needed or j in needed]
         for i, j in kept:
             needed |= {i, j}
         keep.append(kept)
     keep.reverse()
     return keep
+
+
+def network_depth(layers) -> int:
+    """Comparators on the longest path of the network (its comparison depth)."""
+    depth: Dict[int, int] = {}
+    for layer in layers:
+        for i, j in layer:
+            depth[i] = depth[j] = max(depth.get(i, 0), depth.get(j, 0)) + 1
+    return max(depth.values(), default=0)
+
+
+def pruned_network(n: int, outputs) -> List[List[Tuple[int, int]]]:
+    """A network for n wires bringing the sorted values to the wires `outputs`,
+    with only the comparators those wires depend on (backwards from them).
+    The shallowest (then smallest) of Batcher's network, the fastest known
+    sorting network (FAST_NETWORKS) and, for the minimum or the maximum
+    alone, a tournament tree, each pruned this way."""
+    outputs = sorted(set(outputs))
+    networks = [batcher_network(n)]
+    if fast_network(n) is not None:
+        networks.append(fast_network(n))
+    if n > 1 and outputs in ([0], [n - 1]):
+        networks.append(tournament(n, outputs[0]))
+    pruned = [_prune(net, outputs) for net in networks]
+    return min(pruned, key=lambda layers: (network_depth(layers), sum(len(layer) for layer in layers)))
 
 
 def _network(xs, outputs: Sequence[int], domain, precision, what):
@@ -300,7 +354,7 @@ def _network(xs, outputs: Sequence[int], domain, precision, what):
             wires[i], wires[j] = _extreme2(-1, a, b, span, p), _extreme2(1, a, b, span, p)
     t.notes.append(
         f"{what} of {n} values: {sum(len(layer) for layer in keep)} compare-exchanges in "
-        f"{sum(1 for layer in keep if layer)} layers"
+        f"{network_depth(keep)} layers"
     )
     return [wires[k] for k in outputs]
 
@@ -508,7 +562,7 @@ def _build_group(G, key, members, new, notes):
     ranks = sorted(set().union(*members.values()))
     layers = pruned_network(n, ranks)
     comparators = sum(len(layer) for layer in layers)
-    depth_layers = sum(1 for layer in layers if layer)
+    depth_layers = network_depth(layers)
     nets = list(members)
     if len(nets) == 1:
         wires = [new[a] for a in nets[0]]
