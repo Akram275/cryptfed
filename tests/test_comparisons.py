@@ -230,3 +230,25 @@ def test_minimax_composites_are_shallower():
     assert depth == 12 and err <= 1e-3 and 'minimax' in name  # g3/f3: depth 16
     steps, gap, depth, name = compare.choose_sign(1e-2)
     assert depth == 13 and gap <= 1e-2 and 'minimax' in name  # g3/f3: depth 15
+
+
+def test_composites_hold_slightly_beyond_their_domain():
+    # A minimax composite is exact on its design interval only: the margin
+    # keeps every chosen circuit correct up to 1.05 M, as g3/f3 is (1.06 M).
+    from cryptfed.compiler import compare
+
+    x = np.linspace(-1.05, 1.05, 200001)
+    for p in (1e-2, 1e-3, 1e-4):
+        steps, err, depth, name = compare.choose_abs('composite', p)
+        s = x
+        for c in steps:
+            s = np.polynomial.polynomial.polyval(s, c)
+        assert np.max(np.abs(x * s - np.abs(x))) <= 1.1 * err, name
+    for gap in (1e-1, 1e-2, 1e-3):
+        steps, g, depth, name = compare.choose_sign(gap)
+        s = x
+        for c in steps:
+            s = np.polynomial.polynomial.polyval(s, c)
+        far = np.abs(x) >= g
+        # (bounds are measured on a grid: 1% for the maxima between its points)
+        assert np.max(np.abs(s[far] - np.sign(x[far]))) <= 1.01 * compare.SIGN_TOLERANCE, name
