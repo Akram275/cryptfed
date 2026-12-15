@@ -229,4 +229,4 @@ def test_minimax_composites_are_shallower():
     steps, err, depth, name = compare.choose_abs('composite', 1e-3)
     assert depth == 12 and err <= 1e-3 and 'minimax' in name  # g3/f3: depth 16
     steps, gap, depth, name = compare.choose_sign(1e-2)
-    assert depth == 11 and gap <= 1e-2  # g3/f3: depth 15
+    assert depth == 13 and gap <= 1e-2 and 'minimax' in name  # g3/f3: depth 15
