@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
-from . import compare, passes
+from . import certificate, compare, passes
 from . import cost as cost_model
 from .cost import predict
 from .dsl import Aggregation, CompilationError
@@ -270,6 +270,18 @@ class CompiledAggregation:
     output_bound: float = 0.0  # bound on |every output| implied by value_bound
     range_levels: int = 0  # CKKS: spare level for large values at the last level
     refresh_depth: int = 0  # CKKS: context depth the refreshes were placed for
+    # CKKS: depth any circuit computing the rule needs (see certificate), the
+    # rule's degree in the encrypted inputs, and this circuit's depth counted
+    # through refreshes
+    depth_bound: int = 0
+    degree: int = 0
+    total_depth: int = 0
+
+    @property
+    def depth_optimal(self) -> bool:
+        """True if no circuit computing the rule (with the same polynomial
+        approximations) is shallower: the depth meets the certified bound."""
+        return self.plan is None and self.total_depth == self.depth_bound
 
     @property
     def context_depth(self) -> int:
@@ -374,6 +386,18 @@ class CompiledAggregation:
                 )
             ),
             f"  ring dimension  : {self.ring_dim} ({self.chunks} ciphertexts per model)",
+        ]
+        if self.plan is None:
+            lines.append(
+                f"  depth bound     : {self.depth_bound} for degree {self.degree} in the encrypted inputs: "
+                + (
+                    "depth-optimal"
+                    if self.depth_optimal
+                    else f"{self.total_depth - self.depth_bound} level(s) above"
+                    + (f" (depth {self.total_depth} through refreshes)" if self.refresh_depth else '')
+                )
+            )
+        lines += [
             f"  operations      : {c['ctct']} ct*ct, {c['ptct']} pt*ct, {c['sums']} slot sums"
             + (f", {c['cheb']} Chebyshev series" if c.get('cheb') else '')
             + (
@@ -668,6 +692,7 @@ def compile_aggregation(
         )
     cost, _, N, name, r, info, range_levels, cmp_notes, refresh_depth = best
     D = max(G.depth(x) for x in r)
+    cert = certificate.certify(G, r)
     raw_notes = (
         list(tracer.notes)
         + list(cmp_notes)
@@ -703,6 +728,9 @@ def compile_aggregation(
         output_bound=bound,
         range_levels=range_levels if not refresh_depth else 0,
         refresh_depth=refresh_depth,
+        depth_bound=cert['bound'],
+        degree=cert['degree'],
+        total_depth=cert['depth'],
     )
 
 
