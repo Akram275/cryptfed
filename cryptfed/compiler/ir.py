@@ -60,6 +60,9 @@ class Graph:
         self.nodes = []  # id -> (op, args, attr)
         self.index = {}
         self.domains: Dict[int, Tuple[float, float]] = {}  # declared value ranges
+        # approx(): error of the interpolant relative to the function's scale,
+        # keyed like domains by the approximated node
+        self.tolerances: Dict[int, float] = {}
         self._shape, self._enc, self._depth, self._zp = {}, {}, {}, {}
 
     # ---------------------------------------------------------------- building

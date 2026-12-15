@@ -471,7 +471,9 @@ def approx(fn: Callable, x: Encrypted, domain, degree: int = 7) -> Encrypted:
     coeffs = cheb.convert(kind=np.polynomial.Polynomial).coef
     scale = max(1.0, float(np.max(np.abs(values))))
     if np.max(np.abs(np.polynomial.polynomial.polyval(grid, coeffs) - cheb(grid))) <= 1e-9 * scale:
-        # the power basis holds the polynomial: the compiler may rewrite it
+        # the power basis holds the polynomial: the compiler may rewrite it,
+        # with rounding errors up to the interpolant's own error
+        x._t.G.tolerances[x.node] = err / scale
         return poly(x, coeffs, domain=(lo, hi))
     # Its power-basis coefficients have lost the polynomial to rounding (high
     # degree on a wide or off-centre domain): keep the Chebyshev series.
