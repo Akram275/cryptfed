@@ -67,6 +67,13 @@ def _grid():
     return np.concatenate([-t[::-1], [0.0], t])
 
 
+@functools.lru_cache(maxsize=None)
+def _dense_grid():
+    """_grid plus evenly spaced points: minimax composites oscillate at their
+    bound, so their extrema between log-spaced points matter."""
+    return np.unique(np.concatenate([_grid(), np.linspace(-1.0, 1.0, 400001)]))
+
+
 def _composite(x, j, k=F_STEPS):
     for _ in range(j):
         x = np.polynomial.polynomial.polyval(x, _G3)
@@ -108,6 +115,19 @@ def _cheb_abs(d, M=1.0):
     return c
 
 
+#: Minimax composites are exact on their design interval and fail just beyond
+#: it (|x| at 1.0002 M, sign at 1.002 M): they are applied to x / (MARGIN * M),
+#: so that, like g3/f3 (wrong from 1.06 M), they hold up to 1.05 M. Their error
+#: and gap are measured with this margin.
+DOMAIN_MARGIN = 1.05
+
+
+def _widen(steps, margin=DOMAIN_MARGIN):
+    """The composite of steps applied to x / margin."""
+    first = np.asarray(steps[0], dtype=float) / margin ** np.arange(len(steps[0]))
+    return (tuple(float(v) for v in first),) + tuple(steps[1:])
+
+
 def _ckk_steps(j):
     return tuple(tuple(float(v) for v in c) for c in [_G3] * j + [_F3] * F_STEPS)
 
@@ -118,6 +138,7 @@ def abs_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
     steps, name), shallowest first (ties: smallest error)."""
     out = [(3 * (j + F_STEPS) + 1, err, _ckk_steps(j), f"x*g3^{j}f3^{F_STEPS}") for j, err, _ in composite_table()]
     for depth, _, steps in sign_tables.ABS:
+        steps = _widen(steps)
         err, _ = _measure(steps)  # (the table's grid is coarser than _grid)
         out.append((depth, err, steps, "x*minimax" + str(tuple(len(c) - 1 for c in steps))))
     return tuple(sorted(out, key=lambda o: (o[0], o[1])))
@@ -127,7 +148,7 @@ def abs_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
 def _measure(steps):
     """(sup |x * s(x) - |x||, smallest gap where s is within SIGN_TOLERANCE of
     sign, or inf if |s| exceeds 1 + SIGN_TOLERANCE) on [-1, 1]."""
-    x = _grid()
+    x = _dense_grid()
     s = x
     for c in steps:
         s = np.polynomial.polynomial.polyval(s, c)
@@ -135,7 +156,8 @@ def _measure(steps):
     if np.max(np.abs(s)) > 1 + SIGN_TOLERANCE:
         return abs_err, math.inf
     bad = (np.abs(s - np.sign(x)) > SIGN_TOLERANCE) & (x != 0)
-    return abs_err, float(np.max(np.abs(x[bad]))) if bad.any() else 0.0
+    # 1% above the last bad grid point: the grid's resolution near the gap
+    return abs_err, 1.01 * float(np.max(np.abs(x[bad]))) if bad.any() else 0.0
 
 
 @functools.lru_cache(maxsize=None)
@@ -144,6 +166,7 @@ def sign_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
     [-1, 1]: (depth, gap, steps, name), shallowest first."""
     out = [(3 * (j + F_STEPS), gap, _ckk_steps(j), f"g3^{j}f3^{F_STEPS}") for j, _, gap in composite_table()]
     for depth, _, steps in sign_tables.SIGN:
+        steps = _widen(steps)
         _, gap = _measure(steps)
         if math.isfinite(gap):
             out.append((depth, gap, steps, "minimax" + str(tuple(len(c) - 1 for c in steps))))
