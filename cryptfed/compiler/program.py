@@ -24,8 +24,14 @@ MAX_POWER_BASIS_DEGREE = 15
 #: grows: measured errors are about 1e-12 * M^degree (3e-7 for M^d = 8e4, 4e-4
 #: for 3e8, wrong values or decryption failures beyond), whatever the order of
 #: evaluation, while OpenFHE's Chebyshev series stays at 1e-9. Above this
-#: magnitude only Chebyshev evaluation is accepted.
+#: magnitude only Chebyshev evaluation is accepted, unless the polynomial is
+#: an approx() interpolant whose own error is larger (see POWER_BASIS_ERROR).
+#: Re-synthesised polynomials are evaluated on the centred variable x - c
+#: (passes.evaluate), so M is then the half-width of the domain.
 MAX_POWER_MAGNITUDE = 2.0**20
+#: Measured rounding error of a power-basis evaluation, per unit of M^degree
+#: (degree 7 on [0, 16], [0, 64] and [-8, 8]: 6e-13 to 1e-12).
+POWER_BASIS_ERROR = 1e-12
 SCHEMES = ('ckks', 'bfv', 'bgv')
 #: Input precisions tried for BFV/BGV, finest first.
 INTEGER_PRECISIONS = (16, 14, 12, 10, 8)
@@ -75,12 +81,18 @@ def _maximal_polynomials(G, roots):
     return rep, maximal
 
 
-def _unstable_polynomials(G, roots, domains) -> int:
-    """How many polynomials of the traced rule only Chebyshev evaluates accurately:
-    degree above MAX_POWER_BASIS_DEGREE, or powers of the variable beyond
-    MAX_POWER_MAGNITUDE on its declared domain."""
+def _unstable_polynomials(G, roots, domains) -> Tuple[int, int]:
+    """How many polynomials of the traced rule are numerically unstable in the
+    power basis: (as written, re-synthesised). A polynomial is unstable with
+    a degree above MAX_POWER_BASIS_DEGREE, or with powers of its variable
+    beyond its magnitude limit: MAX_POWER_MAGNITUDE, or for an approx()
+    interpolant the magnitude at which rounding (POWER_BASIS_ERROR per unit)
+    reaches the interpolant's own error. The variable ranges over the declared
+    domain as written, and over the domain centred on its midpoint once
+    re-synthesised (passes.evaluate)."""
     rep, maximal = _maximal_polynomials(G, roots)
-    count = 0
+    tolerances = passes.base_tolerances(G, roots)
+    written = synthesised = 0
     for n in maximal:
         b, cs = rep.get(n, (None, ()))
         if b is None or b == n or b not in domains or not G.enc(n):
@@ -89,9 +101,14 @@ def _unstable_polynomials(G, roots, domains) -> int:
         if not 3 <= degree <= passes.MAX_SYNTH_DEGREE:
             continue
         lo, hi = domains[b]
-        if degree > MAX_POWER_BASIS_DEGREE or max(abs(lo), abs(hi)) ** degree > MAX_POWER_MAGNITUDE:
-            count += 1
-    return count
+        limit = max(MAX_POWER_MAGNITUDE, tolerances.get(b, 0.0) / POWER_BASIS_ERROR)
+        if degree > MAX_POWER_BASIS_DEGREE:
+            written += 1
+            synthesised += 1
+            continue
+        written += max(abs(lo), abs(hi)) ** degree > limit
+        synthesised += ((hi - lo) / 2) ** degree > limit
+    return written, synthesised
 
 
 def _node_bounds(G, roots, value_bound: float, model_size: int, domains=None):
@@ -583,9 +600,12 @@ def compile_aggregation(
                 continue  # the same graph, reached by another pipeline
             seen.add(tuple(r))
             D = max(G.depth(x) for x in r)
+            # Every polynomial unstable as written must be re-synthesised, and
+            # those unstable even centred must become Chebyshev series.
             unsafe = (
                 any(p['degree'] > MAX_POWER_BASIS_DEGREE and p['method'] in ('estrin', 'ps') for p in info)
-                or sum(p['method'] == 'cheb' for p in info) < unstable
+                or len(info) < unstable[0]
+                or sum(p['method'] == 'cheb' for p in info) < unstable[1]
             )
             consider(name, r, info, unsafe, cmp_notes)
             if refresh and not unsafe:
