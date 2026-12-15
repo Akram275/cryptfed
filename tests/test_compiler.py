@@ -342,3 +342,19 @@ def test_centred_power_basis_stays_within_the_interpolation_error():
     model, _, _ = prog.run_encrypted(m.cc, m.slot_count, _encrypt_bindings(m, {'client0.model': x}))
     out = m.join_chunks(m.decrypt(model), P)
     assert np.abs(out - plain).max() < 9.3e-6  # measured: 2.5e-6
+
+
+def test_depth_bound_certifies_optimal_programs():
+    from cryptfed.compiler.certificate import lower_bound
+
+    assert lower_bound(4, True) == 2  # x^4 by two squarings
+    assert lower_bound(4, False) == 3  # 0.3 x^4 needs one more level
+    assert lower_bound(3, False) == 2  # (0.3 x) * x^2
+    assert lower_bound(1, False) == 1
+    prog = compile_aggregation(fedavg, 4, 100)
+    assert prog.depth_bound == 1 and prog.depth_optimal
+    assert 'depth-optimal' in prog.explain()
+    prog = compile_aggregation(trust_fedavg, 8, 65536)
+    assert (prog.degree, prog.depth_bound, prog.total_depth) == (15, 4, 5)
+    assert not prog.depth_optimal and '1 level(s) above' in prog.explain()
+
