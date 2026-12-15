@@ -231,7 +231,12 @@ class FederatedServer:
             self.state_machine.transition_to(ServerState.CRYPTO_READY)
 
     def initialize_encrypted_global_model(self):
-        """Encrypt the initial model under the session's public key."""
+        """Encrypt the initial model under the session's public key.
+
+        The initial model is a public random initialisation, so this protects
+        nothing: it only gives the first round the same encrypted global model
+        as later rounds, where it is an encrypted aggregate (compiled rules
+        read r.global_model as an encrypted input)."""
         initial_weights_list = self._model_template.get_weights()
         if not self.use_fhe:
             self.encrypted_global_model = initial_weights_list
