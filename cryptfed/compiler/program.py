@@ -572,7 +572,7 @@ def compile_aggregation(
         unstable = _unstable_polynomials(G, lowered, passes.base_domains(G, lowered))
         prefix = f'cmp[{method}] ' if method else ''
         for name, r, info in _candidates(G, lowered):
-            candidates.append((prefix + name, r, info, unstable, cmp_notes))
+            candidates.append((prefix + name, passes.integer_products(G, r), info, unstable, cmp_notes))
     cache: Dict[int, Any] = {}
 
     def node_bounds(roots=None):
