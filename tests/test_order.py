@@ -23,7 +23,7 @@ from cryptfed.compiler import (
     sort,
     trimmed_mean,
 )
-from cryptfed.compiler import compare
+from cryptfed.compiler import compare, order
 from cryptfed.compiler.integer import intervals
 from cryptfed.compiler.order import batcher_network
 from cryptfed.compiler.passes import base_domains
@@ -55,10 +55,35 @@ def _lowered(rule, n, P, method='composite'):
 
 
 def test_median_of_ten_uses_the_pruned_network():
+    # the fastest known 10-wire network, pruned: 7 layers instead of Batcher's 10
     rule = aggregation(lambda r: median([c.model for c in r.clients], domain=(-1, 1)), value_bound=1.0)
     tracer, G, roots, _ = _lowered(rule, 10, 4)
-    assert any('29 compare-exchanges in 10 layers' in note for note in tracer.notes)
-    assert sum(G.op(n) == 'abs' for n in G.topo(roots)) == 29
+    assert any('27 compare-exchanges in 7 layers' in note for note in tracer.notes)
+    assert sum(G.op(n) == 'abs' for n in G.topo(roots)) == 27
+
+
+def _selects(n, outputs, layers):
+    x = ((np.arange(2**n)[:, None] >> np.arange(n)) & 1).astype(np.int8)
+    ref = np.sort(x, axis=1)
+    for layer in layers:
+        for i, j in layer:
+            x[:, i], x[:, j] = np.minimum(x[:, i], x[:, j]), np.maximum(x[:, i], x[:, j])
+    return all((x[:, k] == ref[:, k]).all() for k in outputs)
+
+
+def test_fast_networks_sort_every_input():
+    # 0-1 principle: a comparator network sorts every input iff it sorts every 0/1 input
+    for n in order.FAST_NETWORKS:
+        if n <= 16:
+            assert _selects(n, range(n), order.fast_network(n)), n
+
+
+@pytest.mark.parametrize("n", range(2, 15))
+def test_pruned_networks_select_their_outputs(n):
+    for outputs in ([0], [n - 1], [n // 2], [(n - 1) // 2, n // 2], list(range(n // 5, n - n // 5))):
+        layers = order.pruned_network(n, outputs)
+        assert _selects(n, outputs, layers), (n, outputs)
+    assert order.network_depth(order.pruned_network(n, [n - 1])) == (n - 1).bit_length()
 
 
 # ------------------------------------------------------------------ semantics
