@@ -313,3 +313,32 @@ def test_integer_encrypted_run_is_bit_exact(scheme, rule, metrics):
     assert np.array_equal(got, np.array(expected[0], dtype=np.int64))
     if div is not None:
         assert round(m.decrypt_raw(div)[0] * s) == int(expected[1])
+
+
+def _decay(width):
+    @aggregation(value_bound=width)
+    def decay(r):
+        return approx(lambda t: np.exp(-t * 4 / width), r.clients[0].model, domain=(0, width))
+
+    return decay
+
+
+def test_power_basis_is_centred_on_off_centre_domains():
+    # On [0, 16] the raw powers reach 16^7 = 2^28 (rounding errors of 1e-4),
+    # the centred ones 8^7 = 2^21, below the interpolant's own error (9e-6).
+    prog = compile_aggregation(_decay(16.0), 1, 100)
+    assert prog.counts.get('cheb', 0) == 0 and prog.depth == 3
+    # On [0, 64] even the centred powers are too large: a Chebyshev series.
+    prog = compile_aggregation(_decay(64.0), 1, 100)
+    assert prog.counts['cheb'] == 1
+
+
+def test_centred_power_basis_stays_within_the_interpolation_error():
+    width, P = 16.0, 4096
+    prog = compile_aggregation(_decay(width), 1, P)
+    x = np.linspace(0, width, P)
+    plain, _ = prog.run_plain({'client0.model': x})
+    m = _ckks(prog.depth)
+    model, _, _ = prog.run_encrypted(m.cc, m.slot_count, _encrypt_bindings(m, {'client0.model': x}))
+    out = m.join_chunks(m.decrypt(model), P)
+    assert np.abs(out - plain).max() < 9.3e-6  # measured: 2.5e-6
