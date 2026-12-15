@@ -204,3 +204,29 @@ def test_encrypted_clip_matches_the_plain_circuit():
     out = m.join_chunks(m.decrypt(model), P)
     np.testing.assert_allclose(out, plain, atol=1e-5)
     assert np.max(np.abs(out - exact(b, n))) <= 1e-3 * width * n
+
+
+def test_composite_errors_are_measured_not_trusted():
+    from cryptfed.compiler import compare
+
+    x = compare._grid()
+    for options, check in ((compare.abs_options(), 'abs'), (compare.sign_options(), 'sign')):
+        for depth, bound, steps, name in options:
+            s = x
+            for c in steps:
+                s = np.polynomial.polynomial.polyval(s, c)
+            if check == 'abs':
+                assert np.max(np.abs(x * s - np.abs(x))) <= bound, name
+            else:
+                far = np.abs(x) > bound
+                assert np.max(np.abs(s[far] - np.sign(x[far]))) <= compare.SIGN_TOLERANCE, name
+                assert np.max(np.abs(s)) <= 1 + compare.SIGN_TOLERANCE, name
+
+
+def test_minimax_composites_are_shallower():
+    from cryptfed.compiler import compare
+
+    steps, err, depth, name = compare.choose_abs('composite', 1e-3)
+    assert depth == 12 and err <= 1e-3 and 'minimax' in name  # g3/f3: depth 16
+    steps, gap, depth, name = compare.choose_sign(1e-2)
+    assert depth == 11 and gap <= 1e-2  # g3/f3: depth 15
