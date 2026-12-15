@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation pages `docs/aggregation_compiler.md` (writing rules, optimisation passes, comparisons, order statistics, refresh, BFV/BGV limits) and `docs/threshold.md` (t-of-n sharings, costs, assumptions). The README is shorter and points to them, and it gains a Byzantine-robust encrypted example and a Limitations section.
 
 - `explain()` reports a lower bound on the depth of any circuit computing the rule (degree argument, `cryptfed/compiler/certificate.py`) and whether the compiled circuit meets it; `CompiledAggregation` gains `degree`, `depth_bound`, `total_depth` and `depth_optimal`.
-- Minimax composite sign polynomials (`cryptfed/compiler/sign_tables.py`, designed by `tools/design_sign_polynomials.py`): comparisons use the shallowest of these and the Cheon-Kim-Kim composites, 2 to 7 levels fewer per comparison at equal precision (|x| to 1e-3 of its domain: depth 12 instead of 16).
+- Minimax composite sign polynomials (`cryptfed/compiler/sign_tables.py`, designed by `tools/design_sign_polynomials.py`): comparisons use the shallowest of these and the Cheon-Kim-Kim composites, 2 to 7 levels fewer per comparison at equal precision (|x| to 1e-3 of its domain: depth 12 instead of 16). Composites are designed on 1.05 times the declared domain and hold up to it, and signs used for selection are accurate to 2^-20.
 - The fastest sorting networks known for 5 to 20 values and tournament trees: order statistics use the shallowest pruned network (median of 10 values: 7 comparisons deep instead of 10).
 - Products by small integers (2 <= |k| <= 64) are computed with additions, which cost no CKKS level.
 

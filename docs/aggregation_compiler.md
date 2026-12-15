@@ -89,8 +89,11 @@ TDSC 2021; `cryptfed/compiler/sign_tables.py`, designed by
 Kim (ASIACRYPT 2020). At the default precision (an error of 1e-3 of the domain)
 one `|x|` costs 12 levels (16 with g3/f3) and the ring dimension 32,768 to
 65,536, so a clipping or coordinate-wise `minimum` rule fits in a single-key
-context. A value outside the domain gives a wrong result, so the
-domain must be a bound the clients cannot exceed. Comparisons need CKKS:
+context. Every composite is designed on 1.05 times the declared domain, so
+it stays correct for values up to 5% beyond it, and a sign used to select
+(`select`, Krum) is accurate to 2^-20 outside its gap. A value further
+outside the domain gives a wrong result, so the domain must be a bound the
+clients cannot exceed. Comparisons need CKKS:
 BFV/BGV refuse them.
 
 ## Order statistics
