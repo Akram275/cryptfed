@@ -308,6 +308,18 @@ def base_domains(G, roots):
     return out
 
 
+def base_tolerances(G, roots):
+    """Errors approx() already accepts on the polynomial of each base (relative
+    to the approximated function's scale), keyed like base_domains."""
+    rep = poly_reps(G, roots)
+    out = {}
+    for x, tol in G.tolerances.items():
+        if x in rep and x in G.domains:
+            b = rep[x][0]
+            out[b] = min(tol, out.get(b, tol))
+    return out
+
+
 #: Polynomials above this degree are left as written: re-synthesising them would
 #: build graphs as large as the degree (12 nested squarings have degree 4096).
 MAX_SYNTH_DEGREE = 64
@@ -347,9 +359,28 @@ def polysynth(G, roots, method, domains=None, min_degree=3):
     return tuple(go(r) for r in _roots(roots)), info
 
 
+def centre(domain):
+    """Shift c that power-basis evaluators subtract from a variable on `domain`
+    (its midpoint), or 0.0 when the domain is unknown or already centred."""
+    if domain is None:
+        return 0.0
+    lo, hi = domain
+    return (lo + hi) / 2 if abs(lo + hi) > 1e-12 * (hi - lo) else 0.0
+
+
 def evaluate(G, x, a, method, domain=None):
-    """Emit sum_k a[k] x^k with the given evaluator."""
+    """Emit sum_k a[k] x^k with the given evaluator.
+
+    With a known domain, the power-basis evaluators (Horner, Estrin,
+    Paterson-Stockmeyer) run on t = x - c, c the domain's midpoint: CKKS
+    rounding grows as |t|^degree (see program.MAX_POWER_MAGNITUDE), and
+    centring divides it by up to 2^degree for one free constant addition."""
     a = [float(v) for v in a]
+    c = centre(domain) if method in ('horner', 'estrin', 'ps') else 0.0
+    if c:
+        # p(x) = q(x - c), with q(t) = p(t + c)
+        a = [float(v) for v in npp.Polynomial(a)(npp.Polynomial([c, 1.0])).coef]
+        x = G.add(x, G.const(-c))
     n = len(a) - 1
     P = Powers(G, x)
     if method == 'horner':
