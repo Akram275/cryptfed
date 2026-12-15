@@ -5,16 +5,20 @@ maximum, clip). Before optimisation, `lower` replaces each one by a polynomial
 circuit valid on the node's domain [-M, M] (declared, or derived from
 value_bound), in one of two ways:
 
-  composite  sign(x) by j steps of g_3 and 2 of f_3 (odd polynomials of degree 7,
-             Cheon, Kim, Kim, ASIACRYPT 2020), |x| = x * sign(x). The error falls
-             geometrically with depth (3 levels per step): |x| to 6e-4 * M at
-             depth 16, 1.4e-4 * M at depth 19.
+  composite  sign(x) by a composition of odd polynomials, |x| = x * sign(x):
+             the shallowest of the minimax composites of sign_tables.py (Lee,
+             Lee, Kim, No, IEEE TDSC 2021: each step the odd minimax
+             approximation of 1 on the previous step's image; degrees 7 and 15)
+             and of j steps of g_3 then 2 of f_3 (Cheon, Kim, Kim, ASIACRYPT
+             2020). The error falls geometrically with depth: |x| to 7.8e-4 * M
+             at depth 12 and 9.2e-5 * M at depth 16 (6e-4 and 1.4e-4 at depths
+             16 and 19 with g_3 / f_3).
   cheb       |x| by one Chebyshev interpolant of degree d: error ~0.55 M / d,
              depth log2(d) + 2. Cheaper in depth, dearer in products at fine
              precision. Used for |x| only (an interpolant of sign is poor).
 
-Every step's output is wrapped in a `barrier` node (identity, declared range
-[-1, 1]): the polynomial passes treat it as a new variable, so each step stays a
+Every step's output is wrapped in a `barrier` node (identity, declared range:
+the step's output bound, about [-1, 1]): the polynomial passes treat it as a new variable, so each step stays a
 degree-7 polynomial (and is still re-synthesised, folded, or evaluated as a
 Chebyshev series when cheaper) instead of composing into one polynomial of
 degree 7^k. Odd steps keep zero slots at zero, and the Chebyshev |x| is shifted
@@ -31,7 +35,7 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
-from . import passes
+from . import passes, sign_tables
 
 #: sign(x) counts as exact where |approximation - sign| <= SIGN_TOLERANCE.
 SIGN_TOLERANCE = 2.0**-10
@@ -103,32 +107,70 @@ def _cheb_abs(d, M=1.0):
     return c
 
 
+def _ckk_steps(j):
+    return tuple(tuple(float(v) for v in c) for c in [_G3] * j + [_F3] * F_STEPS)
+
+
+@functools.lru_cache(maxsize=None)
+def abs_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
+    """Composite sign circuits for |x| = x * s(x) on [-1, 1]: (depth, error,
+    steps, name), shallowest first (ties: smallest error)."""
+    out = [(3 * (j + F_STEPS) + 1, err, _ckk_steps(j), f"x*g3^{j}f3^{F_STEPS}") for j, err, _ in composite_table()]
+    for depth, err, steps in sign_tables.ABS:
+        out.append((depth, err, steps, "x*minimax" + str(tuple(len(c) - 1 for c in steps))))
+    return tuple(sorted(out, key=lambda o: (o[0], o[1])))
+
+
+@functools.lru_cache(maxsize=None)
+def sign_options() -> Tuple[Tuple[int, float, tuple, str], ...]:
+    """Composite sign circuits exact (within SIGN_TOLERANCE) for |x| >= gap on
+    [-1, 1]: (depth, gap, steps, name), shallowest first."""
+    out = [(3 * (j + F_STEPS), gap, _ckk_steps(j), f"g3^{j}f3^{F_STEPS}") for j, _, gap in composite_table()]
+    for depth, gap, steps in sign_tables.SIGN:
+        out.append((depth, gap, steps, "minimax" + str(tuple(len(c) - 1 for c in steps))))
+    return tuple(sorted(out, key=lambda o: (o[0], o[1])))
+
+
+@functools.lru_cache(maxsize=None)
+def step_bounds(steps) -> Tuple[float, ...]:
+    """Bound on |output| of each step of a composite, for inputs in [-1, 1]."""
+    x = _grid()
+    out = []
+    for c in steps:
+        x = np.polynomial.polynomial.polyval(x, c)
+        out.append(float(np.max(np.abs(x))) * (1 + 1e-9))
+    return tuple(out)
+
+
 def choose_abs(method: str, precision: float):
-    """Cheapest approximation of |x| on [-1, 1] with error <= precision: (param, error, depth)."""
+    """Cheapest approximation of |x| on [-1, 1] with error <= precision:
+    (param, error, depth, name); param is the composite's steps, or the
+    Chebyshev degree."""
     if method == 'composite':
-        for j, err, _ in composite_table():
+        for depth, err, steps, name in abs_options():
             if err <= precision:
-                return j, err, 3 * (j + F_STEPS) + 1
+                return steps, err, depth, name
     else:
         from .ir import cheb_depth
 
         for d, err in cheb_table():
             if err <= precision:
-                return d, err, cheb_depth(d)
+                return d, err, cheb_depth(d), f"Chebyshev degree {d}"
     return None
 
 
 def choose_sign(gap: float):
-    """Fewest g steps such that the composite sign is exact (within SIGN_TOLERANCE)
-    for |x| >= gap on [-1, 1]: (j, gap reached, depth)."""
-    for j, _, g in composite_table():
+    """Shallowest composite sign that is exact (within SIGN_TOLERANCE) for
+    |x| >= gap on [-1, 1]: (steps, gap reached, depth, name)."""
+    for depth, g, steps, name in sign_options():
         if g <= gap:
-            return j, g, 3 * (j + F_STEPS)
+            return steps, g, depth, name
     return None
 
 
 def finest():
-    return composite_table()[-1][1], composite_table()[-1][2]
+    """(finest |x| error, smallest sign gap) of the composites."""
+    return min(o[1] for o in abs_options()), min(o[1] for o in sign_options())
 
 
 # ------------------------------------------------------------------ lowering
@@ -139,11 +181,12 @@ def finest():
 INLINE_NORMALISATION = (0.5, 2.0)
 
 
-def _sign_circuit(G, x, M: float, j: int, out_scale: float = 1.0):
-    """out_scale * sign(x / M), x in [-M, M], as j g-steps and F_STEPS f-steps.
-    Every step's input is a barrier: the steps are not composed, and a refresh
+def _sign_circuit(G, x, M: float, steps, out_scale: float = 1.0):
+    """out_scale * sign(x / M), x in [-M, M], as the composite of `steps` (odd
+    polynomials on [-1, 1], see choose_sign / choose_abs). Every step's input
+    is a barrier: the steps are not composed, and a refresh
     (passes.place_refresh) goes on the one input of a step."""
-    steps = [_G3] * j + [_F3] * F_STEPS
+    bounds = step_bounds(tuple(steps))
     inline = INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
     y = G.barrier(x, -M, M) if inline else G.barrier(G.mul(x, G.const(1.0 / M)), -1.0, 1.0)
     for i, c in enumerate(steps):
@@ -155,7 +198,7 @@ def _sign_circuit(G, x, M: float, j: int, out_scale: float = 1.0):
             c = c * out_scale
         y = passes.evaluate(G, y, c, 'estrin')
         if not last:
-            y = G.barrier(y, -1.0, 1.0)
+            y = G.barrier(y, -bounds[i], bounds[i])
     return y
 
 
@@ -198,13 +241,12 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
                         f"sign: precision {precision:g} is finer than the finest supported "
                         f"({finest()[1]:.1e} of the domain)."
                     )
-                j, gap, depth = pick
+                steps, gap, depth, name = pick
                 depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
                 _declare(G, x, M)
-                r = _sign_circuit(G, x, M, j, scale)
+                r = _sign_circuit(G, x, M, steps, scale)
                 notes.append(
-                    f"sign on [-{M:.3g}, {M:.3g}] by g3^{j} f3^{F_STEPS} (depth {depth}): exact for "
-                    f"|x| >= {gap * M:.1e}"
+                    f"sign on [-{M:.3g}, {M:.3g}] by {name} (depth {depth}): exact for " f"|x| >= {gap * M:.1e}"
                 )
             else:
                 use = method
@@ -216,17 +258,15 @@ def lower(G, roots, method: str, ranges: Dict[int, Tuple[float, float]]):
                         f"absolute value: precision {precision:g} is finer than the finest "
                         f"supported ({finest()[0]:.1e} of the domain)."
                     )
-                p, err, depth = pick
+                p, err, depth, name = pick
                 if use == 'composite':
                     depth += not INLINE_NORMALISATION[0] <= M <= INLINE_NORMALISATION[1]
                 _declare(G, x, M)
                 if use == 'composite':
                     r = G.mul(x, _sign_circuit(G, x, M, p, scale))
-                    name = f"x*g3^{p}f3^{F_STEPS}"
                 else:
                     c = _cheb_abs(p, M) * scale
                     r = G.cheb(x, c, -M, M)
-                    name = f"Chebyshev degree {p}"
                 notes.append(
                     f"|x| on [-{M:.3g}, {M:.3g}] by {name} (depth {depth}): max error " f"{abs(scale) * err * M:.1e}"
                 )
