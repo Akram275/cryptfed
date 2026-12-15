@@ -12,7 +12,7 @@ stay small (sum |c| <= 2^12), so CKKS evaluates them accurately.
 
 Two tables, by depth: |x| = x * s(x) with the smallest maximum error on
 [-1, 1] (tau searched), and sign with the smallest gap tau such that
-|s - sign| <= 2^-10 for |x| >= tau. Needs scipy (the library does not).
+|s - sign| <= 2^-20 for |x| >= tau. Needs scipy (the library does not).
 """
 import functools
 import math
@@ -23,7 +23,7 @@ from scipy.optimize import linprog
 
 LEVELS = {3: 2, 7: 3, 15: 4}
 MAX_COEF_SUM = 2.0**12
-SIGN_TOLERANCE = 2.0**-10
+SIGN_TOLERANCE = 2.0**-20  # as cryptfed.compiler.compare
 GRID = np.unique(np.concatenate([np.geomspace(1e-10, 1, 30001), np.linspace(0, 1, 30001)]))
 
 
