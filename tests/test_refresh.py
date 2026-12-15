@@ -51,14 +51,14 @@ def _bindings(n, P, seed=0):
 # ------------------------------------------------------------------ placement
 @pytest.mark.parametrize("ctx", [8, 10, 16, 24])
 def test_placement_keeps_the_function_and_the_level_contract(ctx):
-    tracer, roots = largest.trace(4, 50)
+    tracer, roots = largest.trace(8, 50)  # (4 values: only 24 levels deep)
     G = tracer.G
     ranges = intervals(G, roots, 1.0, 50, base_domains(G, roots))
     r, _ = compare.lower(G, roots, 'composite', ranges)
     assert max(G.depth(x) for x in r) > 30
     placed = place_refresh(G, r, ctx)
     assert placed is not None
-    b = _bindings(4, 50)
+    b = _bindings(8, 50)
     np.testing.assert_array_equal(G.eval_plain(placed, b)[0], G.eval_plain(r, b)[0])
     nodes = G.topo(placed)
     assert max(G.depth(n) for n in nodes) <= ctx
