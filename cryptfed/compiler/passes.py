@@ -423,6 +423,43 @@ def evaluate(G, x, a, method, domain=None):
     raise ValueError(f"Unknown polynomial evaluator '{method}'.")
 
 
+
+#: Products by an integer up to this size are computed with additions
+#: (double and add): a product by a plaintext constant costs a CKKS level, an
+#: addition none. The rounding error grows by |k| either way.
+MAX_ADDITION_INTEGER = 64
+
+
+def _times_integer(G, x, k):
+    """k * x with additions (k a positive integer)."""
+    acc, power = None, x
+    while True:
+        if k & 1:
+            acc = power if acc is None else G.add(acc, power)
+        k >>= 1
+        if not k:
+            return acc
+        power = G.add(power, power)
+
+
+def integer_products(G, roots):
+    """Replace every product of a ciphertext by an integer 2 <= |k| <=
+    MAX_ADDITION_INTEGER (q * f in q-FFL, 2 * x * y in a square) with additions,
+    which consume no level."""
+    memo = {}
+    for n in G.topo(_roots(roots)):
+        op, args, attr = G.nodes[n]
+        new = [memo.get(a, a) for a in args]
+        if op == 'mul' and G.enc(n) and (G.is_const(new[0]) or G.is_const(new[1])):
+            c, x = (new[0], new[1]) if G.is_const(new[0]) else (new[1], new[0])
+            k = G.cval(c)
+            if float(k).is_integer() and 2 <= abs(k) <= MAX_ADDITION_INTEGER:
+                y = _times_integer(G, x, int(abs(k)))
+                memo[n] = G.neg(y) if k < 0 else y
+                continue
+        memo[n] = n if new == list(args) else G.rebuild(op, new, attr)
+    return tuple(memo[r] for r in _roots(roots))
+
 # ------------------------------------------------------------------ refresh placement
 #: Levels a ciphertext must still have for an interactive refresh (OpenFHE's
 #: IntMPBoot under FLEXIBLEAUTO rescaling: 3 for IntMPBootAdjustScale, plus the
