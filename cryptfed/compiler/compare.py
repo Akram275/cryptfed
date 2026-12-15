@@ -37,8 +37,9 @@ import numpy as np
 
 from . import passes, sign_tables
 
-#: sign(x) counts as exact where |approximation - sign| <= SIGN_TOLERANCE.
-SIGN_TOLERANCE = 2.0**-10
+#: sign(x) counts as exact where |approximation - sign| <= SIGN_TOLERANCE (small
+#: enough that a selection by sign weighs a rejected model by at most 1e-6).
+SIGN_TOLERANCE = 2.0**-20
 MAX_G_STEPS = 10
 F_STEPS = 2
 CHEB_DEGREES = tuple(2**m for m in range(3, 13))  # 8 .. 4096
