@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml/badge.svg)](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml)
 [![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
-[![Keras](https://img.shields.io/badge/Keras-TF%202.8%2B%20or%20Keras%203-orange.svg)](https://keras.io/)
+[![Models](https://img.shields.io/badge/models-Keras%20%7C%20PyTorch-orange.svg)](cryptfed/models.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **CrypTFed** is a research library for federated learning in which the server
@@ -19,6 +19,9 @@ This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
 
 ## Key Features
 
+- **Keras or PyTorch models**: `model_fn` returns a compiled Keras model
+  (TensorFlow or Keras 3) or a `torch.nn.Module`; the encryption and the
+  aggregation only see weight vectors and do not depend on the framework.
 - **Six FHE configurations behind one argument**: CKKS, BFV and BGV, each with a
   single key shared by the clients or a threshold key that no party holds.
 - **t-of-n threshold decryption**: any t of the n key holders decrypt
@@ -53,13 +56,14 @@ automatically), the version on which the compiler's CKKS limits were measured.
 git clone https://github.com/Akram275/cryptfed.git
 cd cryptfed
 python3 -m venv venv && source venv/bin/activate
-pip install -e .                    # TensorFlow, OpenFHE and the other dependencies
+pip install -e ".[torch]"           # PyTorch models; or ".[tensorflow]" for Keras on TensorFlow
 python verify_installation.py       # checks that the FHE schemes load
 ```
 
-TensorFlow needs a CPU with AVX. Elsewhere, CrypTFed runs on Keras 3 with the
-PyTorch backend: `pip install keras torch` and `export KERAS_BACKEND=torch`
-(the library only uses the Keras model API).
+The `tensorflow` and `torch` extras choose the framework of your models; the
+FHE side needs neither. TensorFlow needs a CPU with AVX. Elsewhere, Keras
+models run on Keras 3 with the PyTorch backend: `pip install -e ".[torch]" keras`
+and `export KERAS_BACKEND=torch`.
 
 **Troubleshooting.** If `import openfhe` fails with a missing shared library
 (`libOPENFHE*.so`), typically with an OpenFHE built from source, run
@@ -115,6 +119,31 @@ orchestrator = CrypTFed(
 final_model = orchestrator.run()          # the server only ever sees ciphertexts
 orchestrator.evaluate_and_export("results/run.csv")   # cost of every phase, per event and per round
 ```
+
+### PyTorch Models
+`model_fn` can return a `torch.nn.Module` instead. CrypTFed trains it with
+cross-entropy and Adam on the clients' NumPy data, and `run()` returns the
+module after the last aggregation:
+
+```python
+from torch import nn
+from cryptfed import CrypTFed, TorchModel
+
+def create_model():
+    return nn.Sequential(nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 10))   # logits
+    # or, to choose the loss, the optimizer or the device:
+    # return TorchModel(net, loss=nn.CrossEntropyLoss(), optimizer="sgd", device="cuda")
+
+clients = make_clients(x_train, y_train, iid_split(len(x_train), num_clients=5), create_model,
+                       local_epochs=1)
+module = CrypTFed(model_fn=create_model, clients=clients, test_data=(x_test, y_test),
+                  fhe_scheme="ckks", num_rounds=10).run()
+```
+
+The weights CrypTFed encrypts are the floating-point entries of the module's
+`state_dict` (parameters and batch-norm statistics). See
+`examples/pytorch_cifar10.py` for a CNN on CIFAR-10 under threshold CKKS, and
+`cryptfed/models.py` for the details.
 
 ### Byzantine-Robust Aggregation on Encrypted Updates
 ```python
@@ -189,6 +218,7 @@ construct, how it is compiled, and the limits of each scheme.
 The [examples](examples/README.md) are use cases that double as experiments:
 
 - [`quickstart.py`](examples/quickstart.py) - encrypted FedAvg under CKKS in 30 lines
+- [`pytorch_cifar10.py`](examples/pytorch_cifar10.py) - a PyTorch CNN on label-skewed CIFAR-10 under 2-of-3 threshold CKKS, without TensorFlow
 - [`fhe_schemes.py`](examples/fhe_schemes.py) - BFV, BGV and CKKS, single-key and threshold, and where the cost goes
 - [`noniid_cifar10.py`](examples/noniid_cifar10.py) - 20 label-skewed clients on CIFAR-10: FedAvg, FedAvgM, FedProx and an encrypted loss-weighted rule
 - [`income_fairness.py`](examples/income_fairness.py) - 20 US states predict income, weighted by an encrypted fairness metric (threshold CKKS)
@@ -302,8 +332,11 @@ simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
   which gives the same results as training one client after the other. The
   speed-up depends on the model and on how busy the machine is (up to 4x for
   LeNet-5 on an idle machine, 1.5x on a heavily loaded one).
-- **Keras models only.** Models are Keras models (TensorFlow 2.8+, or Keras 3
-  on any backend).
+- **Supervised models on NumPy data.** Keras models (TensorFlow 2.8+, or
+  Keras 3 on any backend) and PyTorch modules are trained on in-memory NumPy
+  arrays with a fixed batch size of 32. PyTorch modules get a standard loop
+  (one loss, one optimizer); other training loops need a custom
+  `cryptfed.models.ModelAdapter`.
 - **Declared bounds are trusted.** Comparisons and approximations are only
   correct on the ranges a rule declares, and CrypTFed does not yet check that
   a malicious client's encrypted inputs respect them.
