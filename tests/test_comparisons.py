@@ -211,7 +211,7 @@ def test_composite_errors_are_measured_not_trusted():
 
     x = compare._grid()
     for options, check in ((compare.abs_options(), 'abs'), (compare.sign_options(), 'sign')):
-        for depth, bound, steps, name in options:
+        for _depth, bound, steps, name in options:
             s = x
             for c in steps:
                 s = np.polynomial.polynomial.polyval(s, c)
