@@ -8,6 +8,7 @@ accept `--quick` for a small run that checks that everything works.
 | Script | What it shows | Time (full run, 8 CPU threads) |
 |---|---|---|
 | [`quickstart.py`](quickstart.py) | Encrypted FedAvg under CKKS in 30 lines | ~5 min |
+| [`pytorch_cifar10.py`](pytorch_cifar10.py) | A PyTorch CNN (plain `torch.nn.Module`) on label-skewed CIFAR-10 under 2-of-3 threshold CKKS; needs only PyTorch, not TensorFlow (53.8% test accuracy after 10 rounds) | ~4 min |
 | [`fhe_schemes.py`](fhe_schemes.py) | The same session under BFV, BGV and CKKS, single-key and threshold, and where the cost goes | ~10 min per scheme |
 | [`noniid_cifar10.py`](noniid_cifar10.py) | 20 label-skewed clients on CIFAR-10 (Dirichlet split), client sampling, FedAvg, FedAvgM, FedProx and an encrypted loss-weighted rule | ~30 min per configuration |
 | [`income_fairness.py`](income_fairness.py) | Cross-silo: 20 US states predict income (ACSIncome), weighted by an encrypted fairness metric under threshold CKKS | ~5 min per configuration |
@@ -21,7 +22,7 @@ accept `--quick` for a small run that checks that everything works.
 ## Running
 
 ```bash
-pip install -e ".[dev]"          # from the repository root
+pip install -e ".[dev,tensorflow]"   # from the repository root (the examples use tf.keras)
 python examples/quickstart.py
 python examples/robust_aggregation.py --list               # the configurations
 python examples/robust_aggregation.py --quick none:median   # a small run
