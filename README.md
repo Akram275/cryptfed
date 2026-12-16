@@ -1,5 +1,6 @@
 # CrypTFed: Privacy-Preserving Federated Learning with Homomorphic Encryption
 
+[![tests](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml/badge.svg)](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml)
 [![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
 [![Keras](https://img.shields.io/badge/Keras-TF%202.8%2B%20or%20Keras%203-orange.svg)](https://keras.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -66,9 +67,11 @@ PyTorch backend: `pip install keras torch` and `export KERAS_BACKEND=torch`
 OpenFHE libraries to `LD_LIBRARY_PATH`. Without OpenFHE the package still
 imports, with a warning, and only plaintext sessions work.
 
-**Tests.** `pip install -e ".[dev]" && python -m pytest tests` runs about 320
-tests, including end-to-end sessions for every scheme (about 10 minutes on 8
-cores).
+**Tests.** `pip install -e ".[dev]" && python -m pytest tests` runs 370
+tests, including end-to-end sessions for every scheme (about 10 minutes on 4
+cores). `-m "not slow"` skips the six longest ones, and the GPU tests skip
+themselves without a GPU. GitHub Actions runs the linters and the tests with
+TensorFlow on every push (without the slow tests) and every week (all of them).
 
 **Linting.** The dev extras also install the checks the code passes:
 `ruff check cryptfed tests examples`, `black --check cryptfed tests examples`
