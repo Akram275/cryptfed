@@ -10,10 +10,10 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
-    {name = "Akram275"}
+    {name = "Adda Akram Bendoukha"}
 ]
 maintainers = [
-    {name = "Akram275"}
+    {name = "Adda Akram Bendoukha"}
 ]
 keywords = [
     "federated-learning",
