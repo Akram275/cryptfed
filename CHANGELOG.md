@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+First release on PyPI (`pip install cryptfed`).
+
 ### Added
 - PyTorch models: `model_fn` may return a `torch.nn.Module` (trained with cross-entropy and Adam) or a `cryptfed.TorchModel` (choice of loss, optimizer and device), besides a compiled Keras model. `cryptfed.models` puts both behind one interface (`as_model`, `ModelAdapter`, `KerasModel`, `TorchModel`): weights as NumPy arrays, local training with FedProx's proximal step and the gradient-ascent attack, evaluation and seeding. A module's aggregated weights are the floating-point entries of its `state_dict`; integer buffers stay local. `run()` and custom metrics receive the object `model_fn` returned. New example `examples/pytorch_cifar10.py`.
 - Continuous integration (`.github/workflows/tests.yml`): ruff, black and mypy, then the tests with TensorFlow on Python 3.10 and 3.12. Pushes and pull requests skip the tests marked `slow`, the weekly and manual runs run all of them.
