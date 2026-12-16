@@ -2,8 +2,8 @@
 
 [![tests](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml/badge.svg)](https://github.com/Akram275/cryptfed/actions/workflows/tests.yml)
 [![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
-[![Models](https://img.shields.io/badge/models-Keras%20%7C%20PyTorch-orange.svg)](cryptfed/models.py)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Models](https://img.shields.io/badge/models-Keras%20%7C%20PyTorch-orange.svg)](https://github.com/Akram275/cryptfed/blob/main/cryptfed/models.py)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Akram275/cryptfed/blob/main/LICENSE)
 
 **CrypTFed** is a research library for federated learning in which the server
 aggregates the clients' models without ever decrypting them. Clients encrypt
@@ -37,7 +37,7 @@ This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
 - **GPU aggregation (experimental)**: `CrypTFed(fhe_device="gpu")` evaluates
   compiled CKKS aggregations with FIDESlib: 6-38x faster than the CPU for
   deeper arithmetic rules, up to 3x for comparison rules, slower for plain FedAvg
-  (see [docs/gpu.md](docs/gpu.md)).
+  (see [docs/gpu.md](https://github.com/Akram275/cryptfed/blob/main/docs/gpu.md)).
 - **Built-in benchmarking**: every phase (key generation, encryption,
   aggregation, refresh, decryption, upload size, accuracy) is logged and
   exported to CSV.
@@ -53,17 +53,23 @@ OpenFHE is built from source. OpenFHE is pinned to 1.5.x (installed
 automatically), the version on which the compiler's CKKS limits were measured.
 
 ```bash
-git clone https://github.com/Akram275/cryptfed.git
-cd cryptfed
 python3 -m venv venv && source venv/bin/activate
-pip install -e ".[torch]"           # PyTorch models; or ".[tensorflow]" for Keras on TensorFlow
-python verify_installation.py       # checks that the FHE schemes load
+pip install "cryptfed[torch]"        # PyTorch models; or "cryptfed[tensorflow]" for Keras on TensorFlow
 ```
 
 The `tensorflow` and `torch` extras choose the framework of your models; the
 FHE side needs neither. TensorFlow needs a CPU with AVX. Elsewhere, Keras
-models run on Keras 3 with the PyTorch backend: `pip install -e ".[torch]" keras`
+models run on Keras 3 with the PyTorch backend: `pip install "cryptfed[torch]" keras`
 and `export KERAS_BACKEND=torch`.
+
+To run the examples and the tests, or to change the code, install from a clone:
+
+```bash
+git clone https://github.com/Akram275/cryptfed.git
+cd cryptfed
+pip install -e ".[dev,torch]"
+python verify_installation.py       # checks that the FHE schemes load
+```
 
 **Troubleshooting.** If `import openfhe` fails with a missing shared library
 (`libOPENFHE*.so`), typically with an OpenFHE built from source, run
@@ -210,22 +216,22 @@ circuit from depth 12 to 5 and the aggregation from about 31 s to 3.2 s.
 Rules run under every scheme (comparisons need CKKS) or in NumPy with
 `use_fhe=False`. Rules deeper than one context, such as a median, run under
 threshold CKKS, where the key holders refresh ciphertexts interactively.
-[docs/aggregation_compiler.md](docs/aggregation_compiler.md) describes every
+[docs/aggregation_compiler.md](https://github.com/Akram275/cryptfed/blob/main/docs/aggregation_compiler.md) describes every
 construct, how it is compiled, and the limits of each scheme.
 
 ## Examples
 
-The [examples](examples/README.md) are use cases that double as experiments:
+The [examples](https://github.com/Akram275/cryptfed/blob/main/examples/README.md) are use cases that double as experiments:
 
-- [`quickstart.py`](examples/quickstart.py) - encrypted FedAvg under CKKS in 30 lines
-- [`pytorch_cifar10.py`](examples/pytorch_cifar10.py) - a PyTorch CNN on label-skewed CIFAR-10 under 2-of-3 threshold CKKS, without TensorFlow
-- [`fhe_schemes.py`](examples/fhe_schemes.py) - BFV, BGV and CKKS, single-key and threshold, and where the cost goes
-- [`noniid_cifar10.py`](examples/noniid_cifar10.py) - 20 label-skewed clients on CIFAR-10: FedAvg, FedAvgM, FedProx and an encrypted loss-weighted rule
-- [`income_fairness.py`](examples/income_fairness.py) - 20 US states predict income, weighted by an encrypted fairness metric (threshold CKKS)
-- [`robust_aggregation.py`](examples/robust_aggregation.py) - encrypted median, trimmed mean and Krum against malicious clients
-- [`client_quality.py`](examples/client_quality.py) - clients with noisy labels down-weighted by their encrypted validation loss (CKKS, BFV, BGV)
-- [`scaling.py`](examples/scaling.py) - cost for models of 16k to 2M parameters and 10 to 100 clients
-- [`write_a_rule.py`](examples/write_a_rule.py) - writing aggregation rules and reading the compiler's report
+- [`quickstart.py`](https://github.com/Akram275/cryptfed/blob/main/examples/quickstart.py) - encrypted FedAvg under CKKS in 30 lines
+- [`pytorch_cifar10.py`](https://github.com/Akram275/cryptfed/blob/main/examples/pytorch_cifar10.py) - a PyTorch CNN on label-skewed CIFAR-10 under 2-of-3 threshold CKKS, without TensorFlow
+- [`fhe_schemes.py`](https://github.com/Akram275/cryptfed/blob/main/examples/fhe_schemes.py) - BFV, BGV and CKKS, single-key and threshold, and where the cost goes
+- [`noniid_cifar10.py`](https://github.com/Akram275/cryptfed/blob/main/examples/noniid_cifar10.py) - 20 label-skewed clients on CIFAR-10: FedAvg, FedAvgM, FedProx and an encrypted loss-weighted rule
+- [`income_fairness.py`](https://github.com/Akram275/cryptfed/blob/main/examples/income_fairness.py) - 20 US states predict income, weighted by an encrypted fairness metric (threshold CKKS)
+- [`robust_aggregation.py`](https://github.com/Akram275/cryptfed/blob/main/examples/robust_aggregation.py) - encrypted median, trimmed mean and Krum against malicious clients
+- [`client_quality.py`](https://github.com/Akram275/cryptfed/blob/main/examples/client_quality.py) - clients with noisy labels down-weighted by their encrypted validation loss (CKKS, BFV, BGV)
+- [`scaling.py`](https://github.com/Akram275/cryptfed/blob/main/examples/scaling.py) - cost for models of 16k to 2M parameters and 10 to 100 clients
+- [`write_a_rule.py`](https://github.com/Akram275/cryptfed/blob/main/examples/write_a_rule.py) - writing aggregation rules and reading the compiler's report
 
 `cryptfed.data` splits a dataset across clients (IID, Dirichlet label skew, or
 natural groups such as regions or hospitals).
@@ -250,7 +256,7 @@ natural groups such as regions or hospitals).
 | `flame` | Plaintext | Yes (backdoors) | Clustering, clipping and noising (Nguyen et al., 2022) |
 | `fools_gold` | Plaintext | Yes (sybils) | Similarity-based reweighting (Fung et al., 2020) |
 | `custom_aggregation=` | FHE (any scheme) or plaintext | Depends on the rule | Your own rule, compiled (see Custom Aggregations) |
-| `custom_aggregation=` with `median`, `trimmed_mean`, `argmin`/`select` | FHE (CKKS; threshold for deep rules) | Yes, within declared bounds | Coordinate-wise median and trimmed mean, Krum and Multi-Krum on encrypted updates ([examples/robust_aggregation.py](examples/robust_aggregation.py)) |
+| `custom_aggregation=` with `median`, `trimmed_mean`, `argmin`/`select` | FHE (CKKS; threshold for deep rules) | Yes, within declared bounds | Coordinate-wise median and trimmed mean, Krum and Multi-Krum on encrypted updates ([examples/robust_aggregation.py](https://github.com/Akram275/cryptfed/blob/main/examples/robust_aggregation.py)) |
 | `custom_aggregation=bulyan_rule(...)`, `flame_rule(...)`, `foolsgold_rule(...)` | FHE (threshold CKKS) or plaintext | Yes, within declared bounds | Bulyan, FLAME (without its noise) and FoolsGold (one-round history) on encrypted updates, from `cryptfed.compiler.rules` |
 
 "Plaintext" aggregators run with `use_fhe=False`, or with `use_fhe=True` and
@@ -321,7 +327,7 @@ and "sending" is a function call. What each party can learn is:
 
 Details of the two sharings (`threshold_sharing='shamir'`, the default, after
 Mouchet, Bertrand and Hubaux, or `'replicated'`), their costs, dropout
-simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
+simulation and assumptions are in [docs/threshold.md](https://github.com/Akram275/cryptfed/blob/main/docs/threshold.md).
 
 ## Limitations
 
@@ -346,7 +352,7 @@ simulation and assumptions are in [docs/threshold.md](docs/threshold.md).
 - **CPU by default.** Comparison-based rules (median, Krum) take minutes per
   aggregation on the CPU. The experimental GPU path (`fhe_device="gpu"`) runs
   compiled CKKS aggregations only and needs a FIDESlib build
-  ([docs/gpu.md](docs/gpu.md)); BFV/BGV and the plaintext aggregators stay on
+  ([docs/gpu.md](https://github.com/Akram275/cryptfed/blob/main/docs/gpu.md)); BFV/BGV and the plaintext aggregators stay on
   the CPU.
 - **Platforms.** Linux x86_64 with CPython 3.10 or 3.12 (see Installation).
 
@@ -363,7 +369,7 @@ orchestrator.run()
 audit = orchestrator.protocol_coordinator.generate_audit_report()   # JSON-serialisable
 ```
 
-[`examples/protocol_state_machine_demo.py`](examples/protocol_state_machine_demo.py)
+[`examples/protocol_state_machine_demo.py`](https://github.com/Akram275/cryptfed/blob/main/examples/protocol_state_machine_demo.py)
 prints the states and transitions of a session.
 
 ## Architecture
@@ -383,5 +389,5 @@ cryptfed/
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Changes between versions are listed in the
-[CHANGELOG](CHANGELOG.md).
+MIT, see [LICENSE](https://github.com/Akram275/cryptfed/blob/main/LICENSE). Changes between versions are listed in the
+[CHANGELOG](https://github.com/Akram275/cryptfed/blob/main/CHANGELOG.md).
