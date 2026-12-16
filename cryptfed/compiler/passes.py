@@ -423,7 +423,6 @@ def evaluate(G, x, a, method, domain=None):
     raise ValueError(f"Unknown polynomial evaluator '{method}'.")
 
 
-
 #: Products by an integer up to this size are computed with additions
 #: (double and add): a product by a plaintext constant costs a CKKS level, an
 #: addition none. The rounding error grows by |k| either way.
@@ -459,6 +458,7 @@ def integer_products(G, roots):
                 continue
         memo[n] = n if new == list(args) else G.rebuild(op, new, attr)
     return tuple(memo[r] for r in _roots(roots))
+
 
 # ------------------------------------------------------------------ refresh placement
 #: Levels a ciphertext must still have for an interactive refresh (OpenFHE's
