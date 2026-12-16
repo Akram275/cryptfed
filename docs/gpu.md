@@ -55,49 +55,55 @@ sides, as pinned by CrypTFed.
 
 ## When it pays off
 
-The GPU helps when the circuit is deep or wide: comparison rules (median,
-trimmed mean, Krum), Chebyshev approximations and large rings. For cheap rules
+The GPU helps most when the circuit is deep and needs no refresh: deep
+arithmetic rules, comparison rules that fit one context such as the clipped
+mean, and large rings. Rules with many refreshes (median, Krum, FoolsGold) gain
+little, because the refreshes run on the key holders' CPUs. For cheap rules
 such as FedAvg, moving the ciphertexts to and from the worker costs more than
 the arithmetic, and the CPU is faster. See the measurements below.
 
 ## Measurements
 
-One L40S against 8 CPU threads on a shared 96-core server (load 190-240 during the
-runs, which inflates the CPU times). Arithmetic rules: 10 clients, a LeNet-5 sized
+One L40S, shared with other jobs that used about half of it, against 8 CPU
+threads on a shared 96-core server (load 45-140 during the runs). Arithmetic rules: 10 clients, a LeNet-5 sized
 model (61,706 parameters), single-key CKKS. Comparison rules: 10 clients, one
 ciphertext of 16,384 parameters; the clipped mean is single-key and needs no
-refresh, the four others run under threshold CKKS with 3 key holders, whose
+refresh, the seven others run under threshold CKKS with 3 key holders, whose
 refreshes run on the CPU in both columns. *Warm* excludes
 starting the worker and uploading the keys, which happens once per session.
 
 | Rule | Ring | Depth | Refreshes | CPU (s) | GPU warm (s) | GPU cold (s) | Speed-up | max \|GPU - CPU\| |
 |---|---|---|---|---|---|---|---|---|
-| FedAvg | 2^13 | 1 | 0 | 0.14 | 0.58 | 1.50 | 0.25x (slower) | 4e-11 |
-| q-FFL | 2^14 | 3 | 0 | 32.0 | 1.47 | 2.21 | 21.7x | 1e-08 |
-| Centered clipping | 2^15 | 8 | 0 | 60.4 | 1.92 | 4.18 | 31.5x | 1e-10 |
-| RFA | 2^15 | 9 | 0 | 83.9 | 2.14 | 10.4 | 39.3x | 1e-05 |
-| FLTrust | 2^16 | 17 | 0 | 344.8 | 4.37 | 12.6 | 78.9x | 2e-09 |
-| trust_fedavg (README example) | 2^15 | 7 | 0 | 32.6 | 1.91 | 9.20 | 17.1x | 3e-10 |
-| Clipped mean | 2^16 | 17 | 0 | 307.9 | 2.17 | 20.3 | 141.9x | 3e-10 |
-| Coordinate median | 2^15 | 10 | 99 | 289.6 | 57.6 | 77.8 | 5.0x | 6e-08 |
-| Trimmed mean | 2^15 | 10 | 108 | 309.9 | 77.8 | 106.1 | 4.0x | 2e-08 |
-| Krum | 2^15 | 8 | 342 | 746.5 | 213.3 | 254.6 | 3.5x | 2e-09 |
-| Multi-Krum | 2^15 | 8 | 510 | 850.2 | 294.7 | 354.9 | 2.9x | 2e-09 |
+| FedAvg | 2^13 | 1 | 0 | 0.09 | 0.54 | 1.53 | 0.17x (slower) | 4e-11 |
+| q-FFL | 2^14 | 3 | 0 | 16.0 | 0.97 | 2.14 | 16.4x | 2e-08 |
+| Centered clipping | 2^15 | 8 | 0 | 10.3 | 1.65 | 3.90 | 6.3x | 1e-10 |
+| RFA | 2^15 | 9 | 0 | 27.5 | 1.86 | 5.24 | 14.8x | 9e-06 |
+| FLTrust | 2^16 | 17 | 0 | 104.3 | 3.63 | 11.5 | 28.8x | 1e-09 |
+| trust_fedavg (README example) | 2^14 | 5 | 0 | 29.2 | 1.10 | 8.01 | 26.6x | 5e-08 |
+| Clipped mean | 2^16 | 14 | 0 | 61.4 | 1.61 | 11.0 | 38.2x | 4e-10 |
+| Coordinate median | 2^15 | 8 | 103 | 36.3 | 39.3 | 49.5 | 0.92x (slower) | 4e-08 |
+| Trimmed mean | 2^15 | 8 | 115 | 72.7 | 36.0 | 56.2 | 2.0x | 2e-08 |
+| Krum | 2^15 | 8 | 155 | 123.8 | 42.8 | 39.6 | 2.9x | 2e-09 |
+| Multi-Krum | 2^15 | 8 | 217 | 99.3 | 80.4 | 89.8 | 1.2x | 2e-09 |
+| Bulyan | 2^15 | 9 | 314 | 237.4 | 76.3 | 107.7 | 3.1x | 5e-08 |
+| FLAME | 2^16 | 12 | 399 | 651.6 | 236.8 | 281.5 | 2.8x | 4e-09 |
+| FoolsGold | 2^16 | 12 | 1565 | 1765.2 | 924.6 | 978.9 | 1.9x | 3e-08 |
 
 What the numbers say:
 
 - **Shallow rules stay on the CPU.** FedAvg is a single weighted sum at depth 1;
   shipping the ciphertexts to the worker costs more than the arithmetic, so the
-  GPU is about 4x slower. Keep `fhe_device="cpu"` (the default) for it.
-- **Deep arithmetic rules gain 17-140x**, more as depth and ring grow (q-FFL at
-  depth 3: 22x, FLTrust at depth 17: 79x, a clipped mean at depth 17: 142x).
-- **Comparison rules that need refreshes gain 3-5x.** The refreshes are
-  masked decryptions by the key holders, which stay on the CPU: they take 80-85%
-  of the GPU time (Krum: 181 of 213 s). The circuit itself runs 15-20x faster
-  on the GPU (median: 12 s against 233 s once refreshes are taken out). A
-  comparison rule shallow enough to need no refresh, like the clipped mean,
-  gains as much as the deep arithmetic rules.
-- **Results agree with the CPU** to 1e-8 or better, except RFA (1e-5), whose
+  GPU is about 6x slower. Keep `fhe_device="cpu"` (the default) for it.
+- **Deeper arithmetic rules gain 6-38x**, more as depth and ring grow (centered
+  clipping at depth 8: 6x, FLTrust at depth 17: 29x, a clipped mean at depth 14: 38x).
+- **Comparison rules that need refreshes gain at most 3x**, and the median
+  nothing. The refreshes are masked decryptions by the key holders, which stay on
+  the CPU: they take 64-79% of the GPU time (Krum: 31 of 43 s). The circuit
+  itself runs 3-8x faster on the GPU. These circuits fit contexts of depth 8-12,
+  which leave little work per operation to parallelise. The refreshes run the
+  same code on both devices, yet took up to 2.7x longer in the GPU runs of the
+  median and Multi-Krum, which reflects the server's load rather than the backend.
+- **Results agree with the CPU** to 1e-7 or better, except RFA (1e-5), whose
   Weiszfeld weights amplify rounding differences; that is still far below the
   rule's own approximation error.
 
