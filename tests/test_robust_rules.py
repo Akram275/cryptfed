@@ -45,7 +45,11 @@ def _bulyan_ref(X, f, tolerance):
 
 @pytest.mark.parametrize(
     "n,f,seed,tolerance,count",
-    [(7, 1, 1, 1e-3, 5), (11, 2, 11, 1e-3, 7), (7, 1, 7, 1e-2, 6)],  # the last one: a near tie admits 6
+    [
+        (7, 1, 1, 1e-3, 5),
+        pytest.param(11, 2, 11, 1e-3, 7, marks=pytest.mark.slow),
+        (7, 1, 7, 1e-2, 6),  # a near tie admits 6
+    ],
 )
 def test_bulyan_matches_its_reference(n, f, seed, tolerance, count):
     rng, direction, X = _honest(n, seed=seed)

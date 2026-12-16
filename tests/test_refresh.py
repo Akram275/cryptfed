@@ -196,6 +196,7 @@ def test_single_key_session_refuses_a_rule_that_needs_refreshes(test_data):
         _run(test_data, fhe_scheme='ckks', custom_aggregation=median3)
 
 
+@pytest.mark.slow
 def test_coordinate_wise_median_session_with_a_key_holder_offline(test_data):
     """2-of-3 threshold: refreshes and decryptions run without one key holder."""
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=median3)

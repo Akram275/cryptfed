@@ -188,6 +188,7 @@ def test_comparison_of_plaintext_constants_is_folded():
 
 
 # ------------------------------------------------------------------ encrypted
+@pytest.mark.slow
 def test_encrypted_clip_matches_the_plain_circuit():
     rule, exact, width = _rules(1.0)['clip']
     n, P = 3, 1000

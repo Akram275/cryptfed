@@ -164,6 +164,7 @@ def test_misuse(fn, message):
 
 
 # ------------------------------------------------------------------ encrypted
+@pytest.mark.slow
 def test_encrypted_krum_under_threshold_ckks():
     n, f, P = 5, 1, 300
     X, b = _clients(n, f, P, seed=4)

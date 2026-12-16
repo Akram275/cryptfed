@@ -86,7 +86,7 @@ def test_threshold_trust_rule_with_division_after_decryption(test_data):
     np.testing.assert_allclose(_flat(enc), _flat(plain), atol=1e-4)
 
 
-@pytest.mark.parametrize("setting", ['single_key', 'threshold'])
+@pytest.mark.parametrize("setting", [pytest.param('single_key', marks=pytest.mark.slow), 'threshold'])
 def test_clipping_rule_under_ckks_equals_plaintext(test_data, setting):
     _, plain = _run(test_data, use_fhe=False, custom_aggregation=clipped_updates)
     kw = (

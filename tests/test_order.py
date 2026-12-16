@@ -223,6 +223,7 @@ def _flat(model):
     return np.concatenate([w.ravel() for w in model.get_weights()])
 
 
+@pytest.mark.slow
 def test_trimmed_mean_session_under_threshold_ckks(test_data):
     def run(**kw):
         random.seed(0)
