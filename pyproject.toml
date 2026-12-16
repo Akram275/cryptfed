@@ -36,7 +36,6 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.21.0",
-    "tensorflow>=2.8.0",
     "openfhe>=1.5.1,<1.6",
     "openfhe-numpy>=1.5.1,<1.6",
     "tqdm>=4.60.0",
@@ -47,6 +46,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# One of these for the models (see cryptfed.models): Keras on TensorFlow, or
+# PyTorch (torch.nn.Module models, or Keras 3 on the PyTorch backend).
+tensorflow = [
+    "tensorflow>=2.8.0",
+]
+torch = [
+    "torch>=2.0",
+]
 plotting = [
     "seaborn>=0.11.0",
 ]

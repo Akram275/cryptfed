@@ -43,13 +43,23 @@ def verify_installation():
         print(f"✗ FHE check: FAILED - {e}")
         return False
     
-    # Test 3: TensorFlow compatibility
+    # Test 3: a model framework (Keras on TensorFlow, or PyTorch)
+    frameworks = []
     try:
         import tensorflow as tf
-        print(f"✓ TensorFlow: {tf.__version__}")
+        frameworks.append(f"TensorFlow {tf.__version__}")
     except ImportError:
-        print("✗ TensorFlow: NOT AVAILABLE")
-        print("  Solution: pip install tensorflow")
+        pass
+    try:
+        import torch
+        frameworks.append(f"PyTorch {torch.__version__}")
+    except ImportError:
+        pass
+    if frameworks:
+        print("✓ Model framework: " + ", ".join(frameworks))
+    else:
+        print("✗ Model framework: NEITHER TensorFlow NOR PyTorch IS INSTALLED")
+        print('  Solution: pip install -e ".[tensorflow]" or pip install -e ".[torch]"')
         return False
     
     # Test 4: Basic functionality test
