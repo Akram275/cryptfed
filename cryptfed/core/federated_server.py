@@ -16,6 +16,7 @@ from .federated_client import FederatedClient
 from .threshold_channel import ThresholdChannel, check_threshold, decryption_shares, keygen_shares
 
 from .protocol_state import ServerStateMachine, ServerState, ProtocolCoordinator
+from ..models import as_model
 
 
 class FederatedServer:
@@ -86,6 +87,8 @@ class FederatedServer:
         # Store test data for metrics collection
         self.x_test = x_test
         self.y_test = y_test
+        # Unused, but building it keeps the random initialisation of seeded
+        # sessions (and so published results) as they were.
         self._model_for_eval = model_fn() if x_test is not None else None
 
         # Typed Any: the attributes the server uses (cc, slot_count,
@@ -153,7 +156,7 @@ class FederatedServer:
             )
         else:
             logging.getLogger(__name__).info("Server initialized in Plaintext trusted mode. Aggregator: FedAvg.")
-        self._model_template = model_fn()
+        self._model_template = as_model(model_fn())
         self.encrypted_global_model: Any = None  # The server's main state
         # The encrypted global model holds `divisor * model`. Integer schemes
         # cannot divide homomorphically, so their weighted sum is normalised by

@@ -45,6 +45,7 @@ def configure_logging(level=logging.INFO):
 
 from .core.federated_client import FederatedClient
 from .core.client_pool import ClientPool
+from .models import KerasModel, ModelAdapter, TorchModel, as_model
 from typing import List, Callable, Tuple, Dict, Any, Optional
 
 __all__ = [
@@ -56,6 +57,10 @@ __all__ = [
     "StateTransitionError",
     "ProtocolViolationError",
     "configure_logging",
+    "TorchModel",
+    "KerasModel",
+    "ModelAdapter",
+    "as_model",
 ]
 
 
@@ -99,8 +104,9 @@ class CrypTFed:
     ):
         """
         Args:
-            model_fn: Builds a fresh compiled Keras model (called by the server,
-                the clients and for evaluation).
+            model_fn: Builds a fresh model (called by the server, the clients
+                and for evaluation): a compiled Keras model, a torch.nn.Module
+                or a cryptfed.TorchModel (see cryptfed.models).
             clients: The FederatedClient objects taking part.
             test_data: (x_test, y_test) used to evaluate the global model after
                 every round, or (None, None) to skip evaluation.
@@ -193,12 +199,16 @@ class CrypTFed:
         )
         self._check_aggregator_compatibility()
 
+    @property
+    def _template_weights(self) -> List[np.ndarray]:
+        """The model's weight arrays, for their shapes (the server's template model)."""
+        return self.server._model_template.get_weights()
+
     def _reshape_vector_to_model(self, flat_vector: np.ndarray) -> List[np.ndarray]:
         """Helper to reshape a flat vector into the model's layer structure."""
-        temp_model = self.model_fn()
         current_pos = 0
         reshaped_weights = []
-        for layer in temp_model.get_weights():
+        for layer in self._template_weights:
             shape, size = layer.shape, layer.size
             reshaped_weights.append(flat_vector[current_pos : current_pos + size].reshape(shape))
             current_pos += size
@@ -290,7 +300,7 @@ class CrypTFed:
                 for chunk in encrypted_model
             ]
 
-        model_vec_len = sum(w.size for w in self.model_fn().get_weights())
+        model_vec_len = sum(w.size for w in self._template_weights)
         plaintext_result = self.server.fhe_manager.join_chunks(decrypted_padded_chunks, model_vec_len)
         if self.server.benchmark_manager:
             # Every decryption of a model: by one client (single key) or by all
@@ -619,17 +629,10 @@ class CrypTFed:
                     # Get the updated model weights AFTER aggregation
                     eval_plaintext_weights = self._decrypt_global_weights()
 
-                    eval_model = self.model_fn()
-                    eval_model.set_weights(eval_plaintext_weights)
-                    eval_result = eval_model.evaluate(self.x_test, self.y_test, verbose=0)
-
-                    # Handle both single metric and multiple metrics
-                    if isinstance(eval_result, (list, tuple)):
-                        loss = eval_result[0]
-                        metric_value = eval_result[1] if len(eval_result) > 1 else 0.0
-                    else:
-                        loss = eval_result
-                        metric_value = 0.0
+                    eval_net = as_model(self.model_fn())
+                    eval_net.set_weights(eval_plaintext_weights)
+                    eval_model = eval_net.original
+                    loss, metric_value = eval_net.evaluate(self.x_test, self.y_test)
 
                     # Use generic term since it could be accuracy, MAE, etc.
                     accuracy = metric_value
@@ -667,9 +670,10 @@ class CrypTFed:
         logger.info("\nFederated training finished.")
         # Return the model produced by the last aggregation, not the model that
         # was broadcast at the start of the last round.
-        final_model = self.model_fn()
+        final_net = as_model(self.model_fn())
         final_weights = self._decrypt_global_weights()
-        final_model.set_weights(final_weights)
+        final_net.set_weights(final_weights)
+        final_model = final_net.original
         if self.server.benchmark_manager:
             self.server.benchmark_manager.evaluate_custom_metrics(
                 'experiment_end', round_num=self.num_rounds, model=final_model, weights=final_weights
@@ -685,10 +689,10 @@ class CrypTFed:
         """
         logger = logging.getLogger(__name__)
         logger.info("\n--- Evaluating final global model on the test set ---")
-        final_model = self.model_fn()
-        final_model.set_weights(self._decrypt_global_weights())
+        final_net = as_model(self.model_fn())
+        final_net.set_weights(self._decrypt_global_weights())
 
-        loss, accuracy = final_model.evaluate(self.x_test, self.y_test, verbose=2)
+        loss, accuracy = final_net.evaluate(self.x_test, self.y_test)
         logger.info(f"Final Global Model Accuracy: {accuracy:.4f}")
 
         if self.server.benchmark_manager:
