@@ -31,8 +31,8 @@ This project was supported by the French ANR project ANR-22-CE39-0002 EQUIHID.
 - **Plaintext references**: Krum, Multi-Krum, median, trimmed mean, FLAME,
   FoolsGold, FedProx and FedAvgM, and four client attacks.
 - **GPU aggregation (experimental)**: `CrypTFed(fhe_device="gpu")` evaluates
-  compiled CKKS aggregations with FIDESlib: 17-140x faster than the CPU for
-  deep arithmetic rules, 3-5x for comparison rules, slower for plain FedAvg
+  compiled CKKS aggregations with FIDESlib: 6-38x faster than the CPU for
+  deeper arithmetic rules, up to 3x for comparison rules, slower for plain FedAvg
   (see [docs/gpu.md](docs/gpu.md)).
 - **Built-in benchmarking**: every phase (key generation, encryption,
   aggregation, refresh, decryption, upload size, accuracy) is logged and
