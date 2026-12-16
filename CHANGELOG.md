@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Continuous integration (`.github/workflows/tests.yml`): ruff, black and mypy, then the tests with TensorFlow on Python 3.10 and 3.12. Pushes and pull requests skip the tests marked `slow`, the weekly and manual runs run all of them.
 - Parallel local training: `CrypTFed(client_workers=k)` trains the sampled clients in k worker processes (`core/client_pool.py`), each pinned to its clients so that their models and optimizer states persist as in a sequential session. Encryption, attacks on updates and metrics stay in the main process, and workers receive no key material. `FederatedClient.train_locally` and `training_replica` split local training out of `execute_training_round`. Examples take `--client-workers`.
 - `CrypTFed(seed=...)` seeds client sampling.
 - Byzantine-robust rules for encrypted updates in `cryptfed.compiler.rules`: `bulyan_rule` (Bulyan with selection by Krum score and a tie-exact trimmed mean), `flame_rule` (FLAME's majority admission and norm clipping, without the noise) and `foolsgold_rule` (FoolsGold with a one-round history). Their inverse norms are Chebyshev interpolants refined by Newton steps.
