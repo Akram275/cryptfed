@@ -83,6 +83,13 @@ version = {attr = "cryptfed.__version__"}
 [tool.setuptools.packages.find]
 include = ["cryptfed*"]
 
+# The GPU worker's sources, built on the user's machine by cryptfed/gpu/build.sh.
+[tool.setuptools.package-data]
+cryptfed = ["gpu/worker.cu", "gpu/CMakeLists.txt", "gpu/build.sh"]
+
+[tool.setuptools.exclude-package-data]
+cryptfed = ["gpu/build/*"]
+
 [tool.black]
 line-length = 120
 skip-string-normalization = true
