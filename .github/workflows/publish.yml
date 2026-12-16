@@ -1,0 +1,56 @@
+# Publishes CrypTFed to PyPI when a GitHub release is published.
+#
+# It uses PyPI's trusted publishing, so no token is stored anywhere: PyPI
+# accepts the upload because it comes from this workflow of this repository.
+# One-time setup on pypi.org: Account settings > Publishing > Add a new pending
+# publisher, with project name `cryptfed`, owner `Akram275`, repository
+# `cryptfed`, workflow `publish.yml` and environment `pypi`.
+#
+# To release: bump cryptfed.__version__ and the CHANGELOG, push, then create a
+# GitHub release whose tag is v<version> (e.g. v0.3.0).
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' cryptfed/__init__.py)
+          if [ "v$version" != "${{ github.event.release.tag_name }}" ]; then
+            echo "Release tag ${{ github.event.release.tag_name }} does not match cryptfed.__version__ $version"
+            exit 1
+          fi
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/cryptfed
+    permissions:
+      id-token: write  # for trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
