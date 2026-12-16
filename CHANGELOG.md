@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- PyTorch models: `model_fn` may return a `torch.nn.Module` (trained with cross-entropy and Adam) or a `cryptfed.TorchModel` (choice of loss, optimizer and device), besides a compiled Keras model. `cryptfed.models` puts both behind one interface (`as_model`, `ModelAdapter`, `KerasModel`, `TorchModel`): weights as NumPy arrays, local training with FedProx's proximal step and the gradient-ascent attack, evaluation and seeding. A module's aggregated weights are the floating-point entries of its `state_dict`; integer buffers stay local. `run()` and custom metrics receive the object `model_fn` returned. New example `examples/pytorch_cifar10.py`.
 - Continuous integration (`.github/workflows/tests.yml`): ruff, black and mypy, then the tests with TensorFlow on Python 3.10 and 3.12. Pushes and pull requests skip the tests marked `slow`, the weekly and manual runs run all of them.
 - Parallel local training: `CrypTFed(client_workers=k)` trains the sampled clients in k worker processes (`core/client_pool.py`), each pinned to its clients so that their models and optimizer states persist as in a sequential session. Encryption, attacks on updates and metrics stay in the main process, and workers receive no key material. `FederatedClient.train_locally` and `training_replica` split local training out of `execute_training_round`. Examples take `--client-workers`.
 - `CrypTFed(seed=...)` seeds client sampling.
@@ -43,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CPU runtime of compiled rules kept every intermediate ciphertext until the end of the run, so large comparison rules (FoolsGold at ring 2^16) ran out of memory. It now frees each value after its last use, as the GPU backend does.
 
 ### Changed
+- TensorFlow is no longer a required dependency: install the `tensorflow` extra for Keras on TensorFlow or the `torch` extra for PyTorch (`pip install cryptfed[torch]`). `verify_installation.py` accepts either.
 - Compiled aggregations reuse a round's program when the clients, their weights and the plaintext metrics repeat (`CompiledAggregator.PROGRAM_CACHE_SIZE` programs are kept), so a session with full participation compiles once instead of every round.
 - The code is formatted with black (120 columns) and passes ruff and mypy; `ruff` replaces `flake8` in the dev extras.
 - The built-in FedAvg (`auto`, `fedavg`, `ckks_fedavg`, `integer_fedavg`) and FedAvgM are compiled rules: the context is sized for them (CKKS: depth 1 on the smallest secure ring instead of depth 2 on ring 32768), FedAvgM now works under BFV and BGV, and BFV/BGV accept model weights up to `value_bound` (8 by default, an aggregator argument) instead of 64.
