@@ -13,10 +13,10 @@ import openfhe
 import openfhe_numpy as onp
 import logging
 import random
-import os
 import zlib
 
 from .protocol_state import ClientStateMachine, ClientState
+from ..models import ModelAdapter, as_model
 
 ATTACK_TYPES = ('sign_flipping', 'random_noise', 'gradient_ascent', 'label_shuffling')
 
@@ -26,13 +26,14 @@ class FederatedClient:
 
     Args:
         client_id: Unique name of the client (used in logs and benchmarks).
-        model_fn: Builds a fresh compiled Keras model.
+        model_fn: Builds a fresh model: a compiled Keras model, a
+            torch.nn.Module or a cryptfed.TorchModel (see cryptfed.models).
         x_train, y_train: Local training data, truncated to a multiple of the
             batch size (32). The number of samples kept is the client's
             aggregation weight.
         local_epochs: Local epochs per round.
         local_lr: Learning rate of the local optimiser.
-        verbose: Keras verbosity during local training.
+        verbose: Verbosity during local training.
         chunking_strategy: Only 'flatten' (one shared chunk layout).
         byzantine: Makes the client run attack_type every round.
         attack_type: 'sign_flipping', 'random_noise' (attack_args: scale),
@@ -86,7 +87,7 @@ class FederatedClient:
 
         self.weight = len(self.x_train)
         self.model_fn = model_fn
-        self.model = model_fn()
+        self.net: Optional[ModelAdapter] = as_model(model_fn())
         self.local_epochs = local_epochs
         self.local_lr = local_lr
         self.verbose = verbose
@@ -152,69 +153,28 @@ class FederatedClient:
         if mu is not None and self.proximal_mu == 0.0:
             self.proximal_mu = float(mu)
 
-    def _proximal_callback(self, global_model_weights: List[np.ndarray]):
-        """Keras callback applying the FedProx proximal step after every batch.
+    def _network(self) -> ModelAdapter:
+        """The model adapter, built with model_fn in a training replica."""
+        if self.net is None:
+            self.net = as_model(self.model_fn())
+        return self.net
 
-        After each optimizer step the trainable weights are mapped through the
-        proximal operator of (mu/2) ||w - w_global||^2 with step size eta (the
-        local learning rate): w <- (w + eta mu w_global) / (1 + eta mu). This
-        proximal-gradient form of FedProx's local objective only uses the
-        Keras callback API, so it works with tf.keras and Keras 3 alike.
-        """
-        import importlib
-
-        keras_module = importlib.import_module(type(self.model).__module__.split('.')[0])
-        base = keras_module.callbacks.Callback
-
-        # Global values of the trainable variables, matched by position in
-        # model.weights (get_weights() follows the same order).
-        trainable_ids = {id(v) for v in self.model.trainable_weights}
-        targets = [
-            (v, np.asarray(g)) for v, g in zip(self.model.weights, global_model_weights) if id(v) in trainable_ids
-        ]
-        factor = self.local_lr * self.proximal_mu
-
-        class _Proximal(base):  # type: ignore[valid-type,misc]  # the Keras backend's Callback
-            def on_train_batch_end(self, batch, logs=None):
-                for variable, global_value in targets:
-                    variable.assign((variable.numpy() + factor * global_value) / (1.0 + factor))
-
-        return _Proximal()
+    @property
+    def model(self) -> Any:
+        """The client's model, as model_fn returned it (None in a training
+        replica before it trains)."""
+        return None if self.net is None else self.net.original
 
     def add_payload_item_config(self, name, type, encrypt=False):
         """Configure how a specific payload item should be handled"""
         self._payload_config[name] = {'type': type, 'encrypt': encrypt}
 
     def set_deterministic_training(self, seed=42):
-        """Ensure deterministic training across all random sources."""
-        # Set Python random seed
+        """Seed Python, NumPy and the model's framework for reproducible training."""
         random.seed(seed)
-
-        # Set NumPy random seed
         np.random.seed(seed)
-
-        # TensorFlow is imported here rather than at module level so that the
-        # FHE and aggregation code can be used (and tested) without it.
-        try:
-            import tensorflow as tf
-        except ImportError:
-            tf = None
-
-        if tf is not None:
-            tf.random.set_seed(seed)
-            # Enable deterministic operations in TensorFlow (if not already set)
-            try:
-                tf.config.experimental.enable_op_determinism()
-            except (AttributeError, RuntimeError):
-                # For older TensorFlow versions or if already enabled
-                os.environ['TF_DETERMINISTIC_OPS'] = '1'
-        else:
-            try:
-                import keras
-
-                keras.utils.set_random_seed(seed)
-            except ImportError:
-                pass
+        if self.net is not None:
+            self.net.seed(seed)
 
     def connect_to_fhe_service(self, fhe_manager):
         """Connect to FHE service - legacy method for compatibility."""
@@ -433,12 +393,6 @@ class FederatedClient:
         )
         return [w + self._rng.normal(loc=0, scale=scale, size=w.shape).astype(w.dtype) for w in weights]
 
-    def _gradient_ascent_attack(self):
-        logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a GRADIENT ASCENT attack.")
-        original_lr = self.model.optimizer.learning_rate.numpy()
-        self.model.optimizer.learning_rate.assign(-abs(original_lr))
-        return original_lr
-
     def _label_shuffling_attack(self, y_train):
         logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a LABEL SHUFFLING attack.")
         y_shuffled = np.copy(y_train)
@@ -470,7 +424,7 @@ class FederatedClient:
         parallel."""
         replica = FederatedClient.__new__(FederatedClient)
         replica.__dict__.update({k: getattr(self, k) for k in self.TRAINING_STATE})
-        replica.model = None
+        replica.net = None
         return replica
 
     def train_locally(self, global_model_weights: List[np.ndarray]) -> Tuple[List[np.ndarray], float]:
@@ -480,41 +434,33 @@ class FederatedClient:
         Runs in the client's process, or in a worker process on a
         training_replica when the session trains clients in parallel.
         """
-        if self.model is None:
-            self.model = self.model_fn()
+        net = self._network()
         # Set deterministic training only if a seed is provided
         if self.deterministic_seed is not None:
             self.set_deterministic_training(self.deterministic_seed)
 
-        self.model.set_weights(global_model_weights)
-        original_lr = self.model.optimizer.learning_rate.numpy()
-        self.model.optimizer.learning_rate.assign(self.local_lr)
-
+        net.set_weights(global_model_weights)
         x_train_to_use, y_train_to_use = self.x_train, self.y_train
-
-        if self.byzantine and self.attack_type == "gradient_ascent":
-            self._gradient_ascent_attack()
+        ascent = self.byzantine and self.attack_type == "gradient_ascent"
+        if ascent:
+            logging.getLogger(__name__).warning(f"Client {self.client_id} is performing a GRADIENT ASCENT attack.")
         if self.byzantine and self.attack_type == "label_shuffling":
             y_train_to_use = self._label_shuffling_attack(self.y_train)
 
         start_time = time.time()
-        batch_size = 32
-        steps_per_epoch = len(x_train_to_use) // batch_size
-        callbacks = [self._proximal_callback(global_model_weights)] if self.proximal_mu > 0 else []
-        self.model.fit(
+        net.fit(
             x_train_to_use,
             y_train_to_use,
             epochs=self.local_epochs,
-            batch_size=batch_size,
-            steps_per_epoch=steps_per_epoch,
-            shuffle=True,
+            batch_size=32,
+            learning_rate=self.local_lr,
+            proximal_mu=self.proximal_mu,
+            global_weights=global_model_weights,
+            ascent=ascent,
             verbose=self.verbose,
-            callbacks=callbacks,
         )
         local_train_time = time.time() - start_time
-
-        self.model.optimizer.learning_rate.assign(original_lr)
-        return self.model.get_weights(), local_train_time
+        return net.get_weights(), local_train_time
 
     def execute_training_round(
         self,
@@ -540,7 +486,7 @@ class FederatedClient:
             local_weights, local_train_time = self.train_locally(global_model_weights)
         else:
             local_weights, local_train_time = trained
-            self.model.set_weights(local_weights)  # the metrics evaluate the trained model
+            self._network().set_weights(local_weights)  # the metrics evaluate the trained model
 
         # Prefer an explicit client-side benchmark manager if provided, otherwise fall back to the
         # encryption service's benchmark manager (used in FHE mode).
@@ -628,7 +574,7 @@ class FederatedClient:
             # Traditional metrics
             if len(self.validation_data) >= 2:
                 x_val, y_val = self.validation_data[0], self.validation_data[1]
-                loss, accuracy = self.model.evaluate(x_val, y_val, verbose=0)
+                loss, accuracy = self._network().evaluate(x_val, y_val)
                 builder.add_statistic("local_accuracy", accuracy, encrypted=False)
                 builder.add_statistic("local_loss", loss, encrypted=False)
 
